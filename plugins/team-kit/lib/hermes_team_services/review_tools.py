@@ -35,7 +35,7 @@ def module(name):
 
 def tools_for(config, profile):
     names=team.pick(PROFILES, profile, ())
-    return names + ('table_analyze','doc_compare') if team.has_role(profile, 'personal') and config.get('secretary_tools') is True else names
+    return names + ('table_analyze','doc_compare') if team.has_access(profile, 'personal') and config.get('secretary_tools') is True else names
 
 
 def module_for(profile, name):
@@ -87,7 +87,7 @@ def consult_access(home, learning):
     if learning is None:
         return False
     worker = learning.extension('project_consult').worker(home, learning)
-    return bool(worker and team.has_role(worker[1]['profile'], 'work') and team.home_has_role(home, 'work'))
+    return bool(worker and team.has_access(worker[1]['profile'], 'work') and team.home_has_access(home, 'work'))
 
 
 def filter_request(config, profile, request, *, kind, home=None, learning=None):

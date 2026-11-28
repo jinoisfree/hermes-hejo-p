@@ -643,7 +643,7 @@ def main(argv=None):
     if (args.since_hours is not None and (not args.no_post or not 0 < args.since_hours <= 168)) or (args.account and not args.no_post):
         parser.error('--since-hours 0..168 and --account require --no-post')
     home = Path(os.environ.get('HERMES_HOME', str(Path.home() / '.hermes')))
-    if home.resolve() != team.home_of_role('sns', Path.home() / '.hermes').resolve():
+    if home.resolve() != team.home_of_access('sns', Path.home() / '.hermes').resolve():
         print('news-watch wrong_profile'); return 1
     try:
         result = run(home, no_post=args.no_post, replay=args.replay, since_hours=args.since_hours, account=args.account)

@@ -1,0 +1,12 @@
+core_toolsets:
+  - terminal
+  - image_gen
+  - vision
+  - skills
+  - memory
+  - session_search
+  - web
+  - browser
+  - file
+  - kanban
+  - cronjob

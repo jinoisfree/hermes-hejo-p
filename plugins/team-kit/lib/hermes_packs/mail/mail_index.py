@@ -21,7 +21,7 @@ def run(home, account, seconds=45):
     home = Path(home).resolve()
     from hermes_facility.connections import home_service_enabled
     if not home_service_enabled(home,'google'):return {'disabled':True}
-    if not team.home_has_role(home, 'work') or home.parent.name != 'profiles':
+    if not team.home_has_access(home, 'work') or home.parent.name != 'profiles':
         raise ValueError('MAIL_APP_INDEX_PROFILE_REFUSED')
     root = home.parent.parent
     sys.path.insert(0, str(root / 'hermes-agent'))
@@ -45,7 +45,7 @@ def main(argv=None):
     parser.add_argument('--seconds', type=float, default=45)
     args = parser.parse_args(argv)
     args.home = args.home.resolve()
-    if not team.home_has_role(args.home, 'work') or args.home.parent.name != 'profiles':
+    if not team.home_has_access(args.home, 'work') or args.home.parent.name != 'profiles':
         return 1
     try:
         result = run(args.home, args.account, args.seconds)

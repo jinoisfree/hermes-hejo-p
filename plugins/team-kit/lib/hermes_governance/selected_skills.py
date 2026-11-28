@@ -24,7 +24,7 @@ INSTALL = re.compile(r"\b(?:pip(?:3(?:\.\d+)?)?|pipx|npm|pnpm|yarn|bun|brew|uv|p
 def enabled(td):
     return (td._PLUGIN_CONTEXT is not None and
             td._PLUGIN_CONTEXT.get_config('selected_skills', {}).get('enabled') is True and
-            team.has_role(td.personal_roles.profile(td), 'work', 'personal', 'doctor'))
+            team.has_access(td.personal_roles.profile(td), 'work', 'personal', 'doctor'))
 
 
 def owner_chat(td):
@@ -42,7 +42,7 @@ def offered(td):
     if not enabled(td) or not owner_chat(td):
         return set()
     return {'terminal', 'process_manage', 'process'} | (
-        {'image_generate'} if team.has_role(td.personal_roles.profile(td), 'personal') else set())
+        {'image_generate'} if team.has_access(td.personal_roles.profile(td), 'personal') else set())
 
 
 def problem(td, name, args):
@@ -50,7 +50,7 @@ def problem(td, name, args):
         return None
     if not owner_chat(td) or name == 'execute_code':
         return '선택 스킬 실행은 소유자 Slack 대화에서만 가능하며 execute_code·배경 실행은 허용하지 않는다.'
-    if name == 'image_generate' and not team.has_role(td.personal_roles.profile(td), 'personal'):
+    if name == 'image_generate' and not team.has_access(td.personal_roles.profile(td), 'personal'):
         return _owner_text('이미지 생성은 <<personal_name>>만 허용한다.')
     if name == 'terminal':
         command = args.get('command')
@@ -68,8 +68,8 @@ def sandbox_argv(profile, command):
     home = hermes_root / 'profiles' / profile
     workspace = home / 'workspace'
     dependencies = (user_home / '.local/share/hermes-selected-skills').resolve()
-    policy = Path(__file__).with_name('selected-skills-' + ('watchers' if team.has_role(profile, 'doctor') else 'chat') + '.sb')
-    if not team.has_role(profile, 'work', 'personal', 'doctor') or not Path('/usr/bin/sandbox-exec').is_file() or not policy.is_file():
+    policy = Path(__file__).with_name('selected-skills-' + ('watchers' if team.has_access(profile, 'doctor') else 'chat') + '.sb')
+    if not team.has_access(profile, 'work', 'personal', 'doctor') or not Path('/usr/bin/sandbox-exec').is_file() or not policy.is_file():
         raise ValueError('sandbox policy unavailable')
     if not workspace.is_dir() or workspace.is_symlink():
         raise ValueError('workspace unavailable or symlink')

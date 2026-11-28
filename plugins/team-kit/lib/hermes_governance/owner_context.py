@@ -12,6 +12,7 @@ from hermes_facility.owner_text import render as _owner_text
 from hermes_owner_chat import OWNER_CHAT_PLATFORMS
 
 from hermes_facility.loading import source_path
+from . import tool_scope
 import json, base64, fcntl, hashlib, logging, html, os, re, sqlite3, subprocess, tempfile, sys, threading, time, unicodedata
 from html.parser import HTMLParser
 from datetime import date as date_type, datetime as datetime_type, timedelta
@@ -60,7 +61,7 @@ def _personal_executor(services):
 
 def _is_executor(services, profile):
     """The profile that runs personal work: the work profile once personal_roles is on, else the personal one."""
-    return services.team.has_role(profile, services.personal_roles.executor_role(services.host))
+    return services.team.has_access(profile, services.personal_roles.executor_role(services.host))
 
 def _personal_actor(services):
     profile = services.personal_roles.profile(services.host)
@@ -72,7 +73,7 @@ def _personal_role_problem(services, name, args):
             or services.personal_roles.problem(services.host, name, args or {}))
 
 def _is_wiki(services, profile):
-    return profile in services.WIKI_PROFILES or services.team.has_role(profile, "wiki")
+    return profile in services.WIKI_PROFILES or services.team.has_access(profile, "wiki")
 
 def _pending_personal_route(services) -> dict[str, str] | None:
     platform = services.get_session_env("HERMES_SESSION_PLATFORM", "").strip().lower()
@@ -285,13 +286,6 @@ def _lead_browse_context(services) -> str:
         return ""
     return "chat" if services.get_session_env("HERMES_SESSION_PLATFORM", "").strip().lower() in OWNER_CHAT_PLATFORMS else "other"
 
-def _wiki_direct_llm_request(services, request: dict[str, Any]) -> dict[str, Any] | None:
-    rewritten = services._append_request_policy(request, services._WIKI_DIRECT_POLICY) or dict(request)
-    rewritten = services._append_request_policy(rewritten, services._WIKI_NO_WEB_POLICY) or rewritten
-    if isinstance(rewritten.get("tools"), list):
-        rewritten["tools"] = [tool for tool in rewritten["tools"] if not services._reads_the_web(services._tool_schema_name(tool))]
-    return {"request": rewritten, "source": "team-delegation", "reason": "default wiki direct path, no web tools"}
-
 def _lead_learning_enabled(services) -> bool:
     return bool(services._PLUGIN_CONTEXT and services._PLUGIN_CONTEXT.get_config("learning_documents", False) is True)
 
@@ -341,92 +335,58 @@ def _lead_file_policy(services) -> str:
     )
 
 def _personal_direct_llm_request(services, request: dict[str, Any], **context: Any) -> dict[str, Any] | None:
-    profile = (services.get_session_env("HERMES_SESSION_PROFILE", "") or os.environ.get("HERMES_PROFILE") or services._home_profile() or "").strip()
-    platform = (services.get_session_env("HERMES_SESSION_PLATFORM", "") or "").strip().lower()
-    if (services.team.has_role(profile, 'doctor') or services.team.has_role(
-            str(getattr(services._PLUGIN_CONTEXT, 'profile_name', '') or ''), 'doctor')):
-        from . import paseo_authority
-        try:
-            paseo_authority.require(**context)
-        except Exception:
-            if 'tools' in request:
-                return {'request': {**request, 'tools': [tool for tool in request['tools']
-                    if services._tool_schema_name(tool) != 'paseo']}}
-        return None
-    if services.team.has_role(profile, 'work', 'personal'):
+    profile, platform = tool_scope.identity(services)
+    scope = tool_scope.resolve(services, **context)
+    kind = scope.kind if scope else None
+    if kind == tool_scope.DOCTOR:
+        if scope.permits('paseo'):
+            return None
+        return {'request': tool_scope.restrict(services, request, scope, **context).request} if 'tools' in request else None
+    if services.team.has_access(profile, 'work', 'personal'):
         request = services.request_approvals.schemas(services._append_request_policy(request, services.request_approvals.NOTE) or request)
-    if services.personal_roles.enabled(services.host) and services.team.has_role(profile, 'personal'):
+    if kind == tool_scope.READONLY:
         services._remember_addresses(request, str(context.get("session_id") or ""))
         services._remember_page(request, str(context.get("session_id") or ""))
         if services.selected_skills.enabled(services.host):
             request = services._append_request_policy(request, services._lead_file_policy()) or request
-        return services.personal_roles.readonly_request(services.host, request)
-    if services.team.has_role(profile, 'personal') and services.get_session_env("HERMES_CRON_SESSION", ""):
+        routed = services.personal_roles.readonly_request(services.host, request)
+        routed['request'] = tool_scope.restrict(services, routed['request'], scope, **context).request
+        return routed
+    if services.team.has_access(profile, 'personal') and services.get_session_env("HERMES_CRON_SESSION", ""):
         offered = sorted(services._tool_schema_name(tool) for tool in request.get("tools", []))
         logging.getLogger("team_delegation.personal").info(
             "%s offered tools (%d), cron: %s", services.PERSONAL_PROFILE, len(offered), ", ".join(offered))
-    if services.team.has_role(profile, 'personal'):  # chat and card runs alike
+    if services.team.has_access(profile, 'personal'):  # chat and card runs alike
         services._remember_addresses(request, str(context.get("session_id") or ""))
         services._remember_page(request, str(context.get("session_id") or ""))
-        if services._lead_browse_context() == "kanban":
+        if kind == tool_scope.CARD:
             rewritten = services._append_request_policy(request, services._LEAD_CARD_POLICY) or dict(request)
-            if isinstance(rewritten.get("tools"), list):
-                page_tools = services.WEB_READ_TOOLS | services.LEAD_BROWSE_TOOLS
-                rewritten["tools"] = [
-                    tool for tool in rewritten["tools"]
-                    if (name := services._tool_schema_name(tool)) not in {"computer_use", "skill_manage"}
-                    and (not name.startswith("browser_") or name in page_tools)
-                ]
-                offered = sorted(services._tool_schema_name(tool) for tool in rewritten["tools"])
+            offer = tool_scope.restrict(services, rewritten, scope, **context)
+            if isinstance(offer.request.get("tools"), list):
                 logging.getLogger("team_delegation.personal").info(
-                    "%s offered tools (%d), kanban: %s", services.LEAD_PROFILE, len(offered), ", ".join(offered))
-            return {"request": rewritten, "source": "team-delegation", "reason": "lead card browsing"}
-    if services._is_wiki(profile) and platform in OWNER_CHAT_PLATFORMS:
-        return services._wiki_direct_llm_request(request)
-    if not services._is_executor(profile) or platform not in OWNER_CHAT_PLATFORMS:
+                    "%s offered tools (%d), kanban: %s", services.LEAD_PROFILE, len(offer.visible), ", ".join(offer.visible))
+            return {"request": offer.request, "source": "team-delegation", "reason": "lead card browsing"}
+    if kind == tool_scope.WIKI:
+        rewritten = services._append_request_policy(request, services._WIKI_DIRECT_POLICY) or dict(request)
+        rewritten = services._append_request_policy(rewritten, services._WIKI_NO_WEB_POLICY) or rewritten
+        return {"request": tool_scope.restrict(services, rewritten, scope, **context).request, "source": "team-delegation",
+                "reason": "default wiki direct path, no web tools"}
+    if kind != tool_scope.EXECUTOR:
         return None
-    allowed_tools = {
-        "calendar_direct_lookup",
-        "google_calendar_color_get",
-        "google_calendar_color_set",
-        "apple_notes_direct_lookup",
-        "gmail_direct",
-        "messages_direct_lookup",
-        "personal_work_bundle",
-        "personal_work_rollback",
-        "common_work_create",
-        "common_work_get",
-        "common_work_link",
-        "common_work_complete",
-        "knowledge_ref_link",
-        "knowledge_ref_get",
-        "knowledge_ref_unlink",
-        "memory",
-        "session_search",
-    }
-    allowed_tools |= services.LEARNING_TOOLS
-    allowed_tools |= services.selected_skills.offered(services.host) | services.media_save.offered(services.host)
-    if services.team.has_role(profile, 'work'):
+    if services.team.has_access(profile, 'work'):
         services._remember_page(request, str(context.get('session_id') or ''))
-        allowed_tools |= services.personal_roles.WORK_TOOLS
-        allowed_tools |= services.personal_scopes.SCOPED_TOOLS if services.personal_scopes.config(services.host) is not None else frozenset()
-        allowed_tools.discard('messages_direct_lookup')
-    if services.team.has_role(profile, 'personal'):
-        allowed_tools |= services.LEAD_CHAT_TOOLS
-    if services._team_kit_review_skill_write("skill_manage"):
-        allowed_tools.add("skill_manage")
-    rewritten = dict(request)
-    tools = request.get("tools")
-    if isinstance(tools, list):
-        rewritten["tools"] = [tool for tool in tools if services._tool_schema_name(tool) in allowed_tools]
-        offered = sorted(services._tool_schema_name(tool) for tool in rewritten["tools"])
-        level = logging.INFO if "personal_work_rollback" in offered else logging.WARNING
+    offer = tool_scope.restrict(services, request, scope, **context)
+    rewritten = offer.request
+    if isinstance(rewritten.get("tools"), list):
+        reachable = sorted({*offer.visible, *offer.warehouse})
+        level = logging.INFO if "personal_work_rollback" in reachable else logging.WARNING
         logging.getLogger("team_delegation.personal").log(
-            level, "%s offered tools (%d): %s", services.PERSONAL_PROFILE, len(offered), ", ".join(offered))
+            level, "%s offered tools (visible %d, warehouse %d): %s", services.PERSONAL_PROFILE,
+            len(offer.visible), len(offer.warehouse), ", ".join(reachable))
     today = datetime_type.now(ZoneInfo("Asia/Seoul")).date().isoformat()
     policy = (
         _owner_text(f"[Personal execution tools: {profile}] Asia/Seoul today is {today}. "
-        "For Calendar, Apple Notes, Gmail, and text messages use only the direct tools exposed here. "
+        f"For Calendar, Apple Notes, Gmail, and text messages use only {tool_scope.SCOPE_NOTICE} "
         "The memory, session_search, team_learn, team_learn_review, team_recall, and team_work tools are exceptions: "
         "use memory to save lasting user facts and agreements, and session_search to recall earlier "
         "conversations from any channel. Save user-taught working methods with team_learn instead of memory, "
@@ -549,11 +509,11 @@ def _personal_direct_llm_request(services, request: dict[str, Any], **context: A
         "native receipts. Existing objects may be supplied as existing_sources only after the user "
         "explicitly confirms they are one work item; title equality alone is never confirmation.")
     )
-    if services.team.has_role(profile, 'work'):
+    if services.team.has_access(profile, 'work'):
         policy = re.sub(r'Text messages:.*?(?=Never set approved=true)', '', policy, flags=re.S)
     rewritten = services._append_request_policy(rewritten, policy) or rewritten
     # Only where the platform's toolsets actually carry the lead tools.
-    if services.team.has_role(profile, 'personal') and isinstance(rewritten.get("tools"), list) and any(
+    if services.team.has_access(profile, 'personal') and isinstance(rewritten.get("tools"), list) and any(
         services._tool_schema_name(tool) in services.LEAD_CHAT_TOOLS for tool in rewritten["tools"]
     ):
         rewritten = services._append_request_policy(rewritten, services._lead_chat_policy()) or rewritten
@@ -601,7 +561,7 @@ def _fingerprint_error(services, exc: BaseException) -> str:
     return f"{type(exc).__name__}:{text[:240]}"
 
 def _secretary_cron_back(services, profile, tool_name):
-    return (tool_name == 'browser_back' and services.team.has_role(profile, 'personal', 'work')
+    return (tool_name == 'browser_back' and services.team.has_access(profile, 'personal', 'work')
         and services.personal_scopes.config(services.host) is not None
         and bool(services.get_session_env('HERMES_CRON_SESSION','')))
 
@@ -718,7 +678,7 @@ def _register_approved_common_work_source(services,
             normalized_title = str(title or "").strip()
             if not normalized_title:
                 return {"linked": False, "error": "title required to create common_id"}
-            if services.team.has_role(services._common_work_profile(), 'work'):
+            if services.team.has_access(services._common_work_profile(), 'work'):
                 item = store.register_company_source(domain=canonical_domain, source_id=native_id,
                     title=normalized_title, source_date=source_date, eligible=services._company_auto_link_candidate)
             else:
@@ -796,7 +756,7 @@ def _artifact_generate(services, engine: str, args: dict[str, Any], **_: Any) ->
         str(services.get_session_env(key, "")).lower() in {"1", "true", "yes", "on"}
         for key in ("HERMES_CRON_SESSION", "HERMES_SINGLE_QUERY_SESSION")
     )
-    if not services.team.has_role(profile, 'personal') or unattended:
+    if not services.team.has_access(profile, 'personal') or unattended:
         return services._error(f"Artifact generators are available only in a human chat with {services.team.first_with('personal')}")
     configured = services._PLUGIN_CONTEXT.get_config("artifact_tools", {}) if services._PLUGIN_CONTEXT else {}
     return services.artifact_tools.generate(engine, args, configured if isinstance(configured, dict) else {})
@@ -808,14 +768,14 @@ def _paseo(services, args: dict[str, Any], **context: Any) -> str:
         str(services.get_session_env(key, "")).strip().lower() in {"1", "true", "yes", "on"}
         for key in ("HERMES_CRON_SESSION", "HERMES_SINGLE_QUERY_SESSION")
     )
-    if (services.team.has_role(profile, 'doctor') or services.team.has_role(
+    if (services.team.has_access(profile, 'doctor') or services.team.has_access(
             str(getattr(services._PLUGIN_CONTEXT, 'profile_name', '') or ''), 'doctor')):
         from . import paseo_authority
         try:
             paseo_authority.require(**context)
         except Exception:
             return services._error('Paseo requires the current authenticated owner request; background and read-only diagnosis without a direct request are refused.')
-    elif not services.team.has_role(profile, 'personal') or unattended:
+    elif not services.team.has_access(profile, 'personal') or unattended:
         return services._error(f"Paseo is available only in a human chat with {services.team.first_with('personal')}")
     configured = services._PLUGIN_CONTEXT.get_config("paseo", {}) if services._PLUGIN_CONTEXT else {}
     return services.paseo_tools.call(args, configured if isinstance(configured, dict) else {})
@@ -827,7 +787,7 @@ def _limit_report(services, args: dict[str, Any], **_: Any) -> str:
         str(services.get_session_env(key, "")).strip().lower() in {"1", "true", "yes", "on"}
         for key in ("HERMES_CRON_SESSION", "HERMES_SINGLE_QUERY_SESSION")
     )
-    if not services.team.has_role(profile, 'personal') or unattended:
+    if not services.team.has_access(profile, 'personal') or unattended:
         return services._error(f"Limit reports are available only in a human chat with {services.team.first_with('personal')}")
     return services.limit_report.call(
         args, chat_id=services.get_session_env("HERMES_SESSION_CHAT_ID", ""),

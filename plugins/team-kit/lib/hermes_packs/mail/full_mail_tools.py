@@ -97,7 +97,7 @@ def problem(td, args):
         return None
     cfg = td._PLUGIN_CONTEXT.get_config('gmail', {}) if td._PLUGIN_CONTEXT else {}
     scopes = td.personal_scopes.config(td) or {}
-    if not (app_grant(td) and is_mail(td, args)) and (not team.has_role(td.personal_roles.profile(td), 'work') or cfg.get('full_mail_tools') is not True
+    if not (app_grant(td) and is_mail(td, args)) and (not team.has_access(td.personal_roles.profile(td), 'work') or cfg.get('full_mail_tools') is not True
             or not scopes.get('enabled') or scopes.get('invalid')):
         return _owner_text('FULL_MAIL_TOOLS_DISABLED: <<work_name>> 회사 메일 전용이다.')
     if (td.get_session_env('HERMES_SESSION_PLATFORM', '') not in OWNER_CHAT_PLATFORMS
@@ -194,6 +194,10 @@ def prepare(td, args, runner=None, mail_runner=None):
     validate(args, mail)
     request = {k: v for k, v in args.items() if k not in {'approved', 'request_plan'}}
     request['account'] = account(td, args)
+    if not mail:
+        from hermes_governance.request_approvals import google_binding
+        binding = google_binding(td, 'gmail_direct', args)
+        if binding is not None: request['google_binding_id'] = binding[2]
     if args['action'] in {'send', 'reply', 'forward', 'draft_create'}:
         paths, error = td._mail_send_files(args.get('attachments'))
         if error:
@@ -312,7 +316,7 @@ def profile_schema(td, schema, profile):
     from copy import deepcopy
     result = deepcopy(schema)
     settings = td._PLUGIN_CONTEXT.get_config('gmail', {}) if td._PLUGIN_CONTEXT else {}
-    if not app_grant(td) and (not team.has_role(profile, 'work') or settings.get('full_mail_tools') is not True):
+    if not app_grant(td) and (not team.has_access(profile, 'work') or settings.get('full_mail_tools') is not True):
         props = result['parameters']['properties']
         props['action']['enum'] = [a for a in props['action']['enum'] if a not in ACTIONS]
         for name in ('mailbox', 'source_mailbox', 'rule_name', 'match', 'mail_conditions', 'read', 'flagged',

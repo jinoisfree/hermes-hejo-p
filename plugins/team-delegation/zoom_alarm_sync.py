@@ -26,7 +26,7 @@ if team is None:
     team = _sys.modules['hermes_team_registry'] = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(team)
 
-HOME = team.home_of_role('work', Path.home() / '.hermes')
+HOME = team.home_of_access('work', Path.home() / '.hermes')
 WEEKDAYS = '월화수목금토일'
 
 

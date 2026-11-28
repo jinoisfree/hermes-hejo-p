@@ -110,7 +110,7 @@ def missing_note(home, session_id, note, history=None):
 
 def soul_section(home, section_id, text):
     """Use the identical fixed policy already loaded by SOUL; drift falls back in full."""
-    if not team.home_has_role(home, 'work') or section_id not in {'team-kit.files', 'team-kit.learning'}:
+    if not team.home_has_access(home, 'work') or section_id not in {'team-kit.files', 'team-kit.learning'}:
         return text
     try:
         soul = (Path(home) / 'SOUL.md').read_text()

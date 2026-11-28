@@ -145,7 +145,7 @@ def _normalize_personal_bundle_args(services, args: dict[str, Any]) -> dict[str,
         if isinstance(arguments, dict) and action == "create":
             if domain == "notes":
                 scoped = services.personal_scopes.config(services.host)
-                if scoped is not None and not scoped.get('invalid') and services.team.has_role(services.personal_roles.profile(services.host), 'personal'):
+                if scoped is not None and not scoped.get('invalid') and services.team.has_access(services.personal_roles.profile(services.host), 'personal'):
                     arguments.setdefault('folder', scoped['personal']['notes_folder'])
                 else:
                     arguments['folder'] = services._notes_create_folder(str(arguments.get('folder') or ''))
@@ -609,10 +609,10 @@ def _link_bundle_sources(services,
 def _task_capture_owner_chat(services):
     if services.get_session_env('HERMES_SESSION_PLATFORM', '') == 'hejo':
         from hermes_owner_chat import current_owner_message
-        return (services.team.has_role(services._common_work_profile(), 'work')
+        return (services.team.has_access(services._common_work_profile(), 'work')
                 and current_owner_message(services.get_session_env) is not None)
     flags = ('HERMES_CRON_SESSION', 'HERMES_SINGLE_QUERY_SESSION', 'HERMES_KANBAN_TASK')
-    return (services.team.has_role(services._common_work_profile(), 'work')
+    return (services.team.has_access(services._common_work_profile(), 'work')
             and services.get_session_env('HERMES_SESSION_PLATFORM', '') in {'slack', 'photon'}
             and bool(services.get_session_env('HERMES_SESSION_CHAT_ID', '') and services.get_session_env('HERMES_SESSION_USER_ID', ''))
             and not any(services.get_session_env(flag, '') or os.environ.get(flag) for flag in flags))
@@ -850,7 +850,7 @@ def _require_knowledge_ref_access(services,
     owned_types = services.team.pick(services._KNOWLEDGE_REF_MUTATION_TYPES, profile, None)
     if services._is_executor(profile):
         owned_types = services._KNOWLEDGE_REF_MUTATION_TYPES["personal"]
-    elif mutation and services.personal_roles.enabled(services.host) and services.team.has_role(profile, 'personal'):
+    elif mutation and services.personal_roles.enabled(services.host) and services.team.has_access(profile, 'personal'):
         owned_types = None
     allowed = owned_types is not None and (
         not mutation or str(ref_type or "").strip().casefold() in owned_types

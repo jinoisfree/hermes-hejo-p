@@ -39,6 +39,9 @@ def execute(home,td,args,next_call,context):
     attempted=False
     try:
         payload=dict(args);action=payload.get('action')
+        from hermes_facility import google_connection as employee_google
+        root, profile = app_registry.root_of(home), app_registry.profile_of(home)
+        binding = employee_google.job_binding(root, profile)
         if error:=td._normalize_calendar_dates(payload,action):raise ValueError(error)
         if error:=td._calendar_alarm_error(payload,action):raise ValueError(error)
         api,cid,before,checked=g.preflight(td,payload,context)
@@ -48,10 +51,12 @@ def execute(home,td,args,next_call,context):
         with app_undo.ledger(app_undo.path_for(home),legacy=app_undo.legacy_paths(home)) as (data,save):
             entry=dict(key=uuid.uuid4().hex,created_at=time.time(),conversation=app_tools.conversation(),journal_kind='google_calendar',
                 calendar_id=cid,account=checked['account'],arguments=checked,before=before,after=None,inverse=inverse,status='pending',consumed=False)
+            if binding is not None: entry['google_binding_id'] = binding
             data['entries'].append(entry);save()
             def record_targets(ids):entry['native_targets']=ids;save()
             token=calendar_undo._PREPARED.set({'backend':'google_event','calendar_id':cid,'before':before,'record_targets':record_targets})
             try:
+                employee_google.require_job_binding(root, profile, binding)
                 attempted=True;result=json.loads(next_call(checked))
                 if result.get('ok') is not True:
                     entry['status']='uncertain';save();return json.dumps(result,ensure_ascii=False)
@@ -75,6 +80,9 @@ def restore(home,td,entry,context=None):
     context=context or {}
     if not write_policy.owner_chat(home,app_tools.env):raise ValueError('APP_OWNER_CHAT_REQUIRED')
     if app_registry.tool_granted(home,'calendar_direct_mutation') is False:raise ValueError('APP_NOT_CONNECTED')
+    from hermes_facility import google_connection as employee_google
+    root, profile = app_registry.root_of(home), app_registry.profile_of(home)
+    employee_google.require_job_binding(root, profile, entry.get('google_binding_id'))
     if entry.get('status')!='done':raise ValueError('APP_CALENDAR_CHANGE_UNVERIFIED')
     def cleanup():
         from hermes_governance import app_results

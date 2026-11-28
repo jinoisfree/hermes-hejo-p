@@ -359,7 +359,7 @@ def _remember_page(services, request: dict[str, Any], session_id: str = "") -> N
                         # The user's worker message only says "work kanban task <id>". Take
                         # the own card's title/body, never comments, handoffs or worker_context.
                         task = payload.get("task")
-                        if isinstance(task, dict) and task.get("id") == card_id and services.team.has_role(task.get("assignee"), 'personal'):
+                        if isinstance(task, dict) and task.get("id") == card_id and services.team.has_access(task.get("assignee"), 'personal'):
                             said = [str(task.get("title") or ""), str(task.get("body") or "")]
                     accepted.append(raw)
                 if not accepted:
@@ -524,7 +524,7 @@ def _mark_unverified_links(services, response_text: Any = "", platform: Any = ""
     so neither a preview nor a tap carries whatever was written into it."""
     profile = (services.get_session_env("HERMES_SESSION_PROFILE", "") or os.environ.get("HERMES_PROFILE") or services._home_profile() or "").strip()
     surface = str(platform or services.get_session_env("HERMES_SESSION_PLATFORM", "")).strip().lower()
-    if not services.team.has_role(profile, 'personal') or surface not in OWNER_CHAT_PLATFORMS or not isinstance(response_text, str):
+    if not services.team.has_access(profile, 'personal') or surface not in OWNER_CHAT_PLATFORMS or not isinstance(response_text, str):
         return None
     shown = services._shown_addresses(str(session_id or ""))
 

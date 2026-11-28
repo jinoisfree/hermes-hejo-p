@@ -66,7 +66,7 @@ def system_task(title):
 
 
 def check_role(profile, title):
-    if team.has_role(profile, 'doctor') and not system_task(title):
+    if team.has_access(profile, 'doctor') and not system_task(title):
         raise ValueError(_owner_text('<<doctor_name>>은 hejo·Hermes 시스템만 진단한다. 문서 검토는 <<work_name>>에게 맡긴다.'))
 
 
@@ -90,15 +90,15 @@ def catalog(config, profile, learning):
     result = {}
     files = learning.extension('files')
     file_cfg = config.get('files', {})
-    if team.has_role(profile, 'work', 'personal') and file_cfg.get('enabled') is True and file_cfg.get('folders'):
+    if team.has_access(profile, 'work', 'personal') and file_cfg.get('enabled') is True and file_cfg.get('folders'):
         for name in files.HANDLERS:
             if files.available(file_cfg, name) and name != 'file_link':
                 result[name] = files.schema(file_cfg, name)
         for name, required in [('read_file', ['path']), ('search_files', ['pattern'])]:
             result[name] = {'parameters': {'required': required}}
-    if (team.has_role(profile, 'work') or config.get('review_tools', {}).get('secretary_tools') is True) and config.get('review_tools', {}).get('enabled') is True and 'doc_read' in result:
+    if (team.has_access(profile, 'work') or config.get('review_tools', {}).get('secretary_tools') is True) and config.get('review_tools', {}).get('enabled') is True and 'doc_read' in result:
         result.update(learning.extension('document_review').SCHEMAS)
-    if team.has_role(profile, 'work', 'personal') and config.get('notion', {}).get('enabled') is True:
+    if team.has_access(profile, 'work', 'personal') and config.get('notion', {}).get('enabled') is True:
         result['notion'] = learning.extension('notion').schema(config['notion'])
     if config.get('review_tools', {}).get('enabled') is True:
         reviews = learning.extension('review_tools')
@@ -130,24 +130,24 @@ def catalog(config, profile, learning):
         roles['work'] = reads + ['contacts_direct_lookup', 'contacts_direct_mutation', 'personal_work_bundle', 'personal_work_rollback',
                                      'google_calendar_color_set', 'common_work_complete',
                                      'work_crosscheck', 'mail_waiting', 'slack_history', 'deadline_watch']
-        if team.has_role(profile, 'personal') and not config.get('personal_roles', {}).get('scope_config'):
+        if team.has_access(profile, 'personal') and not config.get('personal_roles', {}).get('scope_config'):
             for name in list(result):
                 if name in files.CORE_CHANGE_TOOLS | files.OWN_CHANGE_TOOLS:
                     del result[name]
     # This part is a role contract, not an assertion that a tool was offered or authenticated.
-    for name in [n for role in team.roles_of(profile) for n in roles.get(role, [])]:
+    for name in [n for role in team.access_of(profile) for n in roles.get(role, [])]:
         result.setdefault(name, {'schema_verified': False, 'role_contract': True})
     return result
 
 
 def consult_tools(config, profile):
-    if team.has_role(profile, 'doctor'):
+    if team.has_access(profile, 'doctor'):
         return set()  # Diagnosis uses the real owner's conversation, never a document worker.
     tools = {'skill_view', 'skills_list', 'web_search', 'web_extract'}
     file_cfg = config.get('files', {})
-    if team.has_role(profile, 'work', 'personal') and file_cfg.get('enabled') is True and file_cfg.get('folders'):
+    if team.has_access(profile, 'work', 'personal') and file_cfg.get('enabled') is True and file_cfg.get('folders'):
         tools.update(FILE_READS)
-        if team.has_role(profile, 'work') and config.get('review_tools', {}).get('enabled') is True:
+        if team.has_access(profile, 'work') and config.get('review_tools', {}).get('enabled') is True:
             tools.update(DOCUMENT_REVIEWS)
     return tools
 
@@ -191,13 +191,13 @@ def preflight(home, learning, cfg, project, turn, args):
     approval = '실제 소유자 대화에서 도구별 승인·권한을 다시 확인한다.'
     if read:
         approval = '읽기 전용. 실제 호출 때 경로·자료 접근 범위를 다시 확인한다.'
-    elif team.has_role(profile, 'work') and tool in config.get('files', {}).get('no_approval', []):
+    elif team.has_access(profile, 'work') and tool in config.get('files', {}).get('no_approval', []):
         approval = '명시적인 소유자 요청에 한해 기존 승인 예외 적용. 덮어쓰기 금지.'
-    elif team.has_role(profile, 'work') and tool == 'notion':
+    elif team.has_access(profile, 'work') and tool == 'notion':
         approval = ('연결에 공유된 모든 페이지·표에서 생성 즉시, 수정 후보고·되돌리기, 삭제만 도구 승인. api_help로 전체 기능을 확인하며 배경 쓰기는 거부한다.'
                     if config.get('notion', {}).get('full_api') is True else
                     '현재 소유자 요청의 create/update/append/edit는 기존 예외 적용. trash와 배경 실행은 예외가 아니다.')
-    elif team.has_role(profile, 'personal') and tool == 'notion':
+    elif team.has_access(profile, 'personal') and tool == 'notion':
         approval = _owner_text('<<personal_name>> Notion은 읽기 전용이다. 작성은 <<work_name>>의 현재 요청 실행으로 연결한다.')
     return {'ok': True, 'profile': profile, 'task_id': (task or {}).get('id'),
             'configured_tools': sorted(tools), 'consult_tools': sorted(consult),

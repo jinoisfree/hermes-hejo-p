@@ -26,7 +26,7 @@ _LOCK = threading.Lock()
 
 def handle(td, args, sender=None):
     scope = td.personal_scopes
-    if scope.config(td) is None or not team.has_role(scope.current(td), 'personal'):return td._error('PERSONAL_REPORT_DISABLED')
+    if scope.config(td) is None or not team.has_access(scope.current(td), 'personal'):return td._error('PERSONAL_REPORT_DISABLED')
     if problem := scope.role_problem(td,'personal_work_bundle',{}):return td._error(problem)
     message = args.get('message')
     if set(args) != {'message'} or not isinstance(message,str) or not message.strip() or len(message)>12000:

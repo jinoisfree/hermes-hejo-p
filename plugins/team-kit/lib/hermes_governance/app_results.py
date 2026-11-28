@@ -151,6 +151,9 @@ def pending_in_thread(entries, conversation, label, home, *, clock=None):
 
 
 async def dispatch(home, event, gateway):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     if getattr(event,'_app_result_handled',False) or getattr(event,'internal',False): return None
     button = (getattr(event,'raw_message',None) or {}).get('_hermes_button')
     label=str(getattr(event,'text','')).strip()

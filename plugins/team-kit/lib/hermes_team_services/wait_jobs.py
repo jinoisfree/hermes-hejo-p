@@ -100,6 +100,10 @@ def _settings(home):
 
 
 def account(home):
+    from hermes_facility import google_connection as employee_google
+    profile = team.profile_of_home(home)
+    if profile and team.has_access(profile, 'personal') and employee_google.lookup(root(home), profile) is not None:
+        return employee_google.resolve(root(home), profile)['account']['email']
     gmail = _settings(home).get("gmail") or {}
     if gmail.get("enabled") is False:
         raise ValueError("GOOGLE_DISABLED")
@@ -111,7 +115,7 @@ def account(home):
 
 def token_home(home):
     """업무비서 회사 계정은 루트 토큰, 개인비서 개인 계정은 자기 프로필 토큰 (hermes-personal-google-auth)."""
-    return root(home) if team.home_has_role(home, 'work') else Path(home)
+    return root(home) if team.home_has_access(home, 'work') else Path(home)
 
 
 def store_path(home):
@@ -125,10 +129,26 @@ def store_path(home):
 
 
 # ---- reads (tool time and check time) -----------------------------------------------------------
-def gmail_service(home):
+def google_binding(home):
+    from hermes_facility import google_connection as google
+    profile = team.profile_of_home(home)
+    return google.job_binding(root(home), profile) if team.has_access(profile, 'personal') else None
+
+
+def check_binding(home, expected):
+    if google_binding(home) != expected: raise ValueError('ACCOUNT_CHANGED')
+
+
+def gmail_service(home, *, binding_id=None):
     own = account(home)
     from hermes_packs.mail import gmail_watch as watch
-    _, service = watch.gmail_client(root(home), token_home=token_home(home))
+    from hermes_facility import google_connection as employee_google
+    profile = team.profile_of_home(home)
+    if profile and team.has_access(profile, 'personal') and employee_google.lookup(root(home), profile) is not None:
+        _, service = watch.gmail_client(root(home), profile=profile, binding_id=binding_id)
+    else:
+        if binding_id is not None: raise ValueError('ACCOUNT_CHANGED')
+        _, service = watch.gmail_client(root(home), token_home=token_home(home))
     if watch.mailbox_address(service) != own:
         raise ValueError("gmail_account_mismatch")
     return service
@@ -164,8 +184,9 @@ def evaluate(home, wait, *, service=None, now=None):
     """(met, facts) for one stored wait. Reads only."""
     now = time.time() if now is None else now
     if wait["kind"] == "mail_reply":
+        check_binding(home, wait.get('google_binding_id'))
         own = account(home)
-        service = service or gmail_service(home)
+        service = service or gmail_service(home, binding_id=wait.get('google_binding_id'))
         seen = set(wait["baseline"])
         fresh = [m for m in thread_messages(service, wait["gmail_thread_id"])
                  if m["id"] not in seen and _address(m["from"]) != own]
@@ -321,11 +342,13 @@ def create(home, args, *, session=None, service=None, now=None, make_job=create_
         gid = str(args.get("gmail_thread_id") or "").strip().lower()
         if not GMAIL_ID.fullmatch(gid):
             raise ValueError("gmail_thread_id_invalid")
+        binding = google_binding(home)
         account(home)
-        messages = thread_messages(service or gmail_service(home), gid)
+        messages = thread_messages(service or gmail_service(home, binding_id=binding), gid)
+        check_binding(home, binding)
         if not messages:
             raise ValueError("gmail_thread_empty_or_not_found")
-        wait.update(gmail_thread_id=gid, baseline=[m["id"] for m in messages])
+        wait.update(google_binding_id=binding, gmail_thread_id=gid, baseline=[m["id"] for m in messages])
     else:
         cid = str(args.get("common_id") or "").strip()
         if not COMMON_ID.fullmatch(cid):
@@ -364,7 +387,7 @@ def cancel(home, args, *, origin=None):
 
 def handle(config, home, args, *, kind, session_id="", **_):
     try:
-        if not enabled(config) or not team.home_has_role(home, 'work', 'personal'):
+        if not enabled(config) or not team.home_has_access(home, 'work', 'personal'):
             raise ValueError("team_wait_disabled_for_profile")
         if kind != "chat":
             raise ValueError("team_wait_requires_owner_chat")

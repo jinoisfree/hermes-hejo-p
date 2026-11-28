@@ -1,4 +1,8 @@
-"""Private owner vault lookup; missing required values disable operations."""
+"""Private owner vault lookup; missing required values disable operations.
+
+Customer channel keys: business.naver_booking_business_id, slack.owner_user_id,
+naver_talk.public_base_url, and naver_talk.port.
+"""
 from __future__ import annotations
 
 import logging

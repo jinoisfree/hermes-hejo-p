@@ -98,7 +98,7 @@ def prerequisites(case, d):
 
 
 def telemetry(identifier, started):
-    p = team.home_of_role('doctor', ROOT) / 'state.db'
+    p = team.home_of_access('doctor', ROOT) / 'state.db'
     if not p.exists(): return {'session_id': None, 'tool_calls': None}
     with sqlite3.connect(p.as_uri() + '?mode=ro', uri=True, timeout=2) as db:
         db.execute('PRAGMA query_only=ON')

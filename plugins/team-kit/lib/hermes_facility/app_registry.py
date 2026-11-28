@@ -1,6 +1,7 @@
 """Employee app grants: owner/team.yaml is authoritative; legacy inference never writes."""
 from pathlib import Path
-from hermes_facility import read_cache
+from hermes_facility import read_cache, team_registry
+from hermes_facility.team_registry import read_team
 from hermes_packs.mac_apps.catalog import load_catalog
 
 
@@ -17,18 +18,6 @@ def profile_home(root, profile):
     if not isinstance(profile, str) or not profile or '/' in profile or profile in ('.', '..'):
         raise ValueError('PROFILE_INVALID')
     return Path(root) if profile == 'default' else Path(root) / 'profiles' / profile
-
-
-def read_team(root):
-    from ruamel.yaml import YAML
-    path = Path(root) / 'owner/team.yaml'
-    if not path.exists(): return {'version': 1, 'agents': {}}
-    def parse(text):
-        value = YAML(typ='safe').load(text)
-        if not isinstance(value, dict) or not isinstance(value.get('agents'), dict):
-            raise ValueError('TEAM_INVALID')
-        return value
-    return read_cache.parsed('team', path.read_text(encoding='utf-8'), parse)
 
 
 def legacy_apps(config, roles=()):
@@ -64,7 +53,7 @@ def ordered_grants(root, profile, config=None):
         from hermes_facility.connections import read_yaml
         path = profile_home(root, profile) / 'config.yaml'
         config = read_yaml(path) if path.exists() else {}
-    legacy = legacy_apps(config, agent.get('roles', []))
+    legacy = legacy_apps(config, team_registry.roster_at(root).get(profile, {}).get('roles', ()))
     return sorted(legacy, key=lambda b: (b != 'service:obsidian-notes', b))
 
 
@@ -86,9 +75,8 @@ def connected(config, home, app):
 
 def config_drift(root, profile, config):
     if not explicit(root, profile): return set()
-    agent = read_team(root)['agents'][profile]
     tool_apps = {bundle for bundle, item in load_catalog().items() if item['route'] == 'tool'}
-    return (grants(root, profile, config) ^ legacy_apps(config, agent.get('roles', []))) & tool_apps
+    return (grants(root, profile, config) ^ legacy_apps(config, team_registry.roster_at(root).get(profile, {}).get('roles', ()))) & tool_apps
 
 
 def profile_of(home):
@@ -96,8 +84,8 @@ def profile_of(home):
     return home.name if home.parent.name == 'profiles' else 'default'
 
 
-def role_hint(root,profile):
-    roles=read_team(root)['agents'].get(profile,{}).get('roles',[])
+def access_hint(root,profile):
+    roles = team_registry.roster_at(root).get(profile, {}).get('roles', ())
     return ('읽기 전용 진단 담당이에요. 직접 연결한 앱은 고른 범위에서 쓸 수 있어요.' if 'doctor' in roles
             else '직접 연결한 앱의 도구를 고른 범위에서 쓸 수 있어요.')
 

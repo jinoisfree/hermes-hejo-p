@@ -78,14 +78,14 @@ def _request_usage_lookup(services, args: dict[str, Any], **_: Any) -> str:
     thread_id = services.get_session_env("HERMES_SESSION_THREAD_ID", "").strip()
     current_message_id = services.get_session_env("HERMES_SESSION_MESSAGE_ID", "").strip()
     requested_message_id = str(args.get("message_id") or "").strip()
-    if not services.team.has_role(profile, 'doctor') or platform not in {"slack", "hejo"} or not chat_id or not thread_id:
+    if not services.team.has_access(profile, 'doctor') or platform not in {"slack", "hejo"} or not chat_id or not thread_id:
         return services._error(f"request_usage_lookup requires the {services.team.first_with('doctor')} profile in one conversation thread")
     if set(args) - {"message_id"}:
         return services._error("request_usage_lookup accepts only message_id")
 
     hermes_home = Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser()
     # Every agent except the diagnosis profile writes a usage ledger: the root one is shared, the rest are per profile.
-    sources = tuple(p for p in services.team.profiles() if not services.team.has_role(p, "doctor"))
+    sources = tuple(p for p in services.team.profiles() if not services.team.has_access(p, "doctor"))
     ledgers = (
         (frozenset(sources), hermes_home / "logs" / "response_usage.jsonl"),
         *((frozenset({p}), hermes_home / "profiles" / p / "logs" / "response_usage.jsonl") for p in sources if p != "default"),
@@ -187,7 +187,7 @@ def _recorded_gateway_pid(services) -> int | None:
 
 def _gateway_runtime_snapshot(services, args: dict[str, Any], **_: Any) -> str:
     profile = (services.get_session_env("HERMES_SESSION_PROFILE", "") or os.environ.get("HERMES_PROFILE") or services._home_profile() or "").strip()
-    if not services.team.has_role(profile, 'doctor') or args:
+    if not services.team.has_access(profile, 'doctor') or args:
         return services._error(f"gateway_runtime_snapshot requires the {services.team.first_with('doctor')} profile and no arguments")
     task_id = str(os.environ.get("HERMES_KANBAN_TASK") or "").strip()
     contract = services._task_contract(task_id) if task_id else {}
@@ -851,7 +851,7 @@ def _wiki_direct(services, args: dict[str, Any], **_: Any) -> str:
         or os.environ.get("HERMES_PROFILE") or services._home_profile()
         or "default"
     ).strip()
-    if not services.team.has_role(profile, "wiki"):
+    if not services.team.has_access(profile, "wiki"):
         return services._error("wiki_direct is restricted to the default profile")
     vault = services.WIKI_VAULT
     cli = vault / "02_etc" / "scripts" / "wiki_cli.py"

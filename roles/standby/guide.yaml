@@ -1,0 +1,3 @@
+core_toolsets:
+  - memory
+  - session_search

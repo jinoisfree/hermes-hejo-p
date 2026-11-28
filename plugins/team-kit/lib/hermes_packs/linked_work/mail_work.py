@@ -317,7 +317,7 @@ def guide_clear(store, args: dict) -> dict:
 
 
 def role_problem(td, action: str) -> str | None:
-    if not team.has_role(td.personal_roles.profile(td), 'work'):
+    if not team.has_access(td.personal_roles.profile(td), 'work'):
         return _owner_text('MAIL_WORK_PROFILE_REFUSED: <<work_name>> 전용 도구다.')
     if action == 'match':
         return None

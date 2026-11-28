@@ -948,7 +948,7 @@ def _register_cctv(ctx) -> None:
         return
     from hermes_constants import get_hermes_home
     home = Path(get_hermes_home())
-    if not team.home_has_role(home, "customers"):
+    if not team.home_has_access(home, "customers"):
         return
     from hermes_packs.cctv import reference
     ctx.register_tool(name="cctv_reference", toolset="team-kit", schema=reference.SCHEMA,
@@ -958,6 +958,10 @@ def _register_cctv(ctx) -> None:
     ctx.register_tool(name="cctv_now", toolset="team-kit", schema=now.SCHEMA,
                       handler=lambda args, **kwargs: now.handle(home, args, **kwargs),
                       description=now.SCHEMA["description"], emoji="📷")
+    from hermes_packs.cctv import zoom
+    ctx.register_tool(name="cctv_zoom", toolset="team-kit", schema=zoom.SCHEMA,
+                      handler=lambda args, **kwargs: zoom.handle(home, args, **kwargs),
+                      description=zoom.SCHEMA["description"], emoji="📷")
     # The reconnect the owner approves in the customer room: the background check only proposes it (shared Windows account).
     from hermes_governance import proposal_decisions
     from hermes_packs.cctv import executor
@@ -1037,7 +1041,7 @@ def _register_cron_status(ctx) -> None:
     import importlib.util
     from hermes_constants import get_hermes_home
     home = Path(get_hermes_home())
-    if not team.home_has_role(home, 'personal'):
+    if not team.home_has_access(home, 'personal'):
         return
     spec = importlib.util.spec_from_file_location("team_kit_cron_status", Path(__file__).with_name("cron_status.py"))
     module = importlib.util.module_from_spec(spec)
@@ -1136,7 +1140,7 @@ def _register_projects(ctx):
     ctx.register_hook("post_llm_call", partial(projects.ended, home, learning))
     dispatcher = learning.extension('project_dispatch')
     ctx.register_hook('pre_gateway_dispatch', partial(dispatcher.capture, home, learning))
-    if team.home_has_role(home, 'doctor'):
+    if team.home_has_access(home, 'doctor'):
         # 조직개편안 lives in the owner's DM with 진단담당; its thread replies are handled by org_review.poll.
         ctx.register_hook('pre_gateway_dispatch', partial(learning.extension('org_review').skip_report_thread, home))
         if ctx.get_config('starter_plugins', {}).get('enabled') is True:
@@ -1174,7 +1178,7 @@ def _register_vault_backup(ctx):
     from hermes_constants import get_hermes_home
     import importlib.util
     home = Path(get_hermes_home())
-    if not team.home_has_role(home, 'wiki'):
+    if not team.home_has_access(home, 'wiki'):
         return
     spec = importlib.util.spec_from_file_location('team_vault_backup_base', Path(__file__).with_name('learning_report.py'))
     base = importlib.util.module_from_spec(spec)
@@ -1223,7 +1227,7 @@ def _register_wait(ctx) -> None:
     spec = importlib.util.spec_from_file_location("team_kit_wait_jobs", Path(__file__).with_name("wait_jobs.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    if not team.home_has_role(home, 'work', 'personal'):
+    if not team.home_has_access(home, 'work', 'personal'):
         return
     ctx.register_tool(name="team_wait", toolset="team-kit", schema=module.SCHEMA,
                       handler=lambda args, **kwargs: module.handle(ctx.get_config("wait", {}), home, args,
@@ -1406,7 +1410,7 @@ def register(ctx) -> None:
 
     try:
         requester = str(getattr(ctx, 'profile_name', ''))
-        if team.has_role(requester, 'customers', 'work') and ctx.get_config('diagnosis_request', {}).get('enabled') is True:
+        if team.has_access(requester, 'customers', 'work') and ctx.get_config('diagnosis_request', {}).get('enabled') is True:
             import importlib.util
             spec = importlib.util.spec_from_file_location('team_diagnosis_requests', Path(__file__).parent / 'lib/hermes_packs/diagnosis/diagnosis_requests.py')
             requests = importlib.util.module_from_spec(spec)

@@ -17,7 +17,7 @@ def module(home):
 
 def gate(home, name, args, decision, context):
     home = Path(home)
-    if not team.home_has_role(home, 'work', 'personal') or not decision or decision.get('action') != 'approve':
+    if not team.home_has_access(home, 'work', 'personal') or not decision or decision.get('action') != 'approve':
         return decision
     from gateway.session_context import get_session_env
     import os

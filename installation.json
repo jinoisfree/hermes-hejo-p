@@ -1,38 +1,38 @@
 {
   "version": 2,
+  "default_responder": "work-assistant",
   "roles": {
     "llm-wiki": {
       "name": "지식 비서",
-      "roles": [
+      "access": [
         "wiki"
       ],
       "description": "자료를 읽고 지식과 근거를 정리합니다."
     },
     "personal-secretary": {
       "name": "개인 비서",
-      "roles": [
+      "access": [
         "personal"
       ],
       "description": "개인 일정·메일과 아이디어를 돕습니다."
     },
     "work-assistant": {
       "name": "업무 비서",
-      "roles": [
-        "work",
-        "responder"
+      "access": [
+        "work"
       ],
       "description": "회사 자료·메일·마감을 돕습니다. 기본 응답 담당입니다."
     },
     "system-doctor": {
       "name": "시스템 담당",
-      "roles": [
+      "access": [
         "doctor"
       ],
       "description": "읽기 전용 점검과 오류 진단을 돕습니다."
     },
     "sns-manager": {
       "name": "고객 담당",
-      "roles": [
+      "access": [
         "customers",
         "sns"
       ],

@@ -38,7 +38,7 @@ def owner_text(home=None, **context):
     home = actual_home if home is None else Path(home).resolve()
     profile = env('HERMES_SESSION_PROFILE', '')
     if (home != actual_home or team.profile_of_home(home) != profile
-            or not team.has_role(profile, 'doctor')):
+            or not team.has_access(profile, 'doctor')):
         raise ValueError('Paseo doctor profile/home mismatch')
     if any(context.get(key) for key in ('parent_session_id', 'aux_task', 'auxiliary')):
         raise ValueError('Paseo requires the main human turn')

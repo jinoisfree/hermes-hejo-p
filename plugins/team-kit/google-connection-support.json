@@ -1,0 +1,53 @@
+{
+  "schema": "google-connection-support/1",
+  "component": "team-kit",
+  "versions": [
+    1
+  ],
+  "disconnect_mode": "forget_account",
+  "bundle": {
+    "version": 1,
+    "kit_sha256": "c1b1a81e4dda23858ff0cb84e48432658ae06cf97bbc3e8b9305443d527ef5f0",
+    "files": {
+      "bin/hermes-plugin-store": {
+        "sha256": "cfe5f17df8e47b67a7452f379845004b744fb7e7776e5418fc38aa8fe95a85c1",
+        "mode": 493
+      },
+      "bin/hermes-skill-assemble": {
+        "sha256": "bdaddba4bcf792377082dc7f7cc15faf56e347fa729e0b27973982cb0b0dc15f",
+        "mode": 493
+      },
+      "bin/hermes-team-kit-deploy": {
+        "sha256": "310fd4d5e5d516c7d0029dbae076668434bf9884da230157fe73ba5dfcee2734",
+        "mode": 493
+      },
+      "plugin-store/team-delegation/plugin.yaml": {
+        "sha256": "ab7bcbce8ac47794da67baafc65e85176266de7b740ab5d47bcf5ca139186da5",
+        "mode": 420
+      },
+      "shared/secretary-skills/employee-google-workspace/SKILL.md": {
+        "sha256": "ca6b020f45d03a70c228e205801c9fb9c86bd837f35088e2d693cdc8d55279e5",
+        "mode": 420
+      }
+    },
+    "predecessor": {
+      "kit_sha256": "26dbd3ced1ae525f91a2cf5bf62a4c7403f95bfbeadda73036ed5eac352244b2",
+      "files": {
+        "bin/hermes-plugin-store": {
+          "sha256": "263ef3e89c18cc473f355800a06961ac51967b1e8768273c50f32022cc4b04b9",
+          "mode": 493
+        },
+        "bin/hermes-skill-assemble": {
+          "sha256": "659507758b6537314ae9b17034e00db2d8d7ecd9d501804d61c8b2af496b4dda",
+          "mode": 493
+        },
+        "bin/hermes-team-kit-deploy": null,
+        "plugin-store/team-delegation/plugin.yaml": {
+          "sha256": "bfcbe6d32cd92c853d62d0dae76f723ee4f429dac64f9e1f25f77e73d3859e29",
+          "mode": 420
+        },
+        "shared/secretary-skills/employee-google-workspace/SKILL.md": null
+      }
+    }
+  }
+}

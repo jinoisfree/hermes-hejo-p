@@ -237,11 +237,14 @@ async def dispatch(home, base, team, event=None, gateway=None, **_):
     The hook owns only the configured wiki profile's pending question. In a
     shared channel a bare top-level answer belongs to no particular report.
     """
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     source = getattr(event, "source", None)
     if (getattr(getattr(source, "platform", None), "value", "") != "slack"
             or getattr(event, "internal", False)
             or not getattr(event, "allow_gateway_control", False)
-            or not team.home_has_role(home, "wiki")
+            or not team.home_has_access(home, "wiki")
             or (getattr(source, "profile", None) or "default") != team.profile_of_home(home)):
         return None
     authorize = getattr(gateway, "_is_user_authorized_for_source", None)

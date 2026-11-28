@@ -86,7 +86,7 @@ def migrate(database, home, *, apply=False, backup_dir=None, reader=None, source
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database',type=Path,default=Path.home()/'.hermes/shared/common-work-links.sqlite3')
-    parser.add_argument('--home',type=Path,default=team.home_of_role('work', Path.home()/'.hermes'))
+    parser.add_argument('--home',type=Path,default=team.home_of_access('work', Path.home()/'.hermes'))
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--apply',action='store_true')
     mode.add_argument('--dry-run',action='store_true')

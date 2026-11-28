@@ -32,7 +32,7 @@ SCHEMA = {'name': 'google_reauth', 'description':
 
 
 def problem(td, args):
-    if not team.has_role(td.personal_roles.profile(td), 'work'):
+    if not team.has_access(td.personal_roles.profile(td), 'work'):
         return 'GOOGLE_REAUTH_PROFILE_REFUSED'
     if args.get('account', 'company') != 'company':
         return 'GOOGLE_REAUTH_COMPANY_ONLY'
@@ -142,7 +142,7 @@ def run(td, args, runner=None, popen=None):
         return {'ok': False, 'error': error, 'mutation_calls': 0}
     root = td._gmail_root()
     script = root / 'bin/hermes-personal-google-auth'
-    folder = team.home_of_role('work', root) / 'state/google-reauth'
+    folder = team.home_of_access('work', root) / 'state/google-reauth'
     result = {'account': ACCOUNT, 'action': args['action'], 'mutation_calls': 0,
               'owner_action': GUIDANCE, 'browser_opened': False}
     verified = check(script, runner)

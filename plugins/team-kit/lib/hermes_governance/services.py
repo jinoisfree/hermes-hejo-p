@@ -174,7 +174,6 @@ class Services:
     _validate_bundle: Any
     _web_cache_root: Any
     _web_read_in_request: Any
-    _wiki_direct_llm_request: Any
     _write_gate_memory: Any
     artifact_tools: Any
     deadline_time: Any

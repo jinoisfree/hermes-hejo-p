@@ -21,8 +21,8 @@ import tempfile
 import uuid
 from hermes_facility import team_registry as team, owner_vault as vault
 
-CONFIG = team.home_of_role('work', Path.home()/'.hermes')/'config.yaml'
-STATE = team.home_of_role('work', Path.home()/'.hermes')/'state/obsidian-notes'
+CONFIG = team.home_of_access('work', Path.home()/'.hermes')/'config.yaml'
+STATE = team.home_of_access('work', Path.home()/'.hermes')/'state/obsidian-notes'
 MARK = re.compile(r'<!-- hermes-note-id: (obsidian:[a-f0-9]{32}) -->')
 EXCLUDED = {'attachments', '_attachment', '_templates', '_이전 기록', 'Scripts', 'Libraries'}
 # 회사 메모 볼트의 폴더 이름은 사장 금고(obsidian.folders.*)에서 온다.

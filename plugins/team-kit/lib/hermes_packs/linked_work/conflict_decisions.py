@@ -31,7 +31,7 @@ HEAD = '연결 원본 내용 충돌'
 
 
 def enabled(home):
-    return team.home_has_role(home, 'work')
+    return team.home_has_access(home, 'work')
 
 
 @contextmanager
@@ -188,6 +188,9 @@ def close(home, cid, resolved, *, send=None):
 
 
 async def dispatch(home, event=None, **_):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     if not enabled(home) or not (Path(home) / 'state/conflict-decisions.json').is_file():
         return None
     source = getattr(event, 'source', None)

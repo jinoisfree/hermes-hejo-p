@@ -85,7 +85,7 @@ def authorize():
             return
         raise ValueError('Invalid diagnosis request')
     profile = get_session_env('HERMES_SESSION_PROFILE', '') or os.environ.get('HERMES_PROFILE', '')
-    if not team.has_role(profile, 'doctor') or get_session_env('HERMES_SESSION_PLATFORM', '') != 'slack':
+    if not team.has_access(profile, 'doctor') or get_session_env('HERMES_SESSION_PLATFORM', '') != 'slack':
         raise ValueError(f"Only {team.first_with('doctor')} in an owner Slack conversation may diagnose")
     if os.environ.get('HERMES_KANBAN_TASK') or any(get_session_env(k, '') not in ('', '0', 'false') for k in ('HERMES_CRON_SESSION', 'HERMES_SINGLE_QUERY_SESSION')):
         raise ValueError('Background diagnosis is forbidden')
@@ -363,7 +363,7 @@ def state_read(args):
         raise ValueError('query must be a string of at most 200 characters')
     query = query.strip()
     name = args.get('file')
-    if team.has_role(profile, 'customers') and name is None and query:
+    if team.has_access(profile, 'customers') and name is None and query:
         return black_cow_state_read(args)
     if name is None:
         if query:

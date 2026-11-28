@@ -57,7 +57,7 @@ def setting(home):
 
 
 def enabled(home):
-    return team.home_has_role(home, 'work') and setting(home).get('enabled') is True
+    return team.home_has_access(home, 'work') and setting(home).get('enabled') is True
 
 
 class Completion:

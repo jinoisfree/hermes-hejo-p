@@ -36,7 +36,7 @@ READS |= {'diagnosis_deployment_read', 'diagnosis_recurrence_read'}
 READS |= {'diagnosis_log_patterns_read', 'diagnosis_prompt_overhead_read', 'diagnosis_skill_review_read'}
 
 def enabled(home, learning):
-    return (team.home_has_role(home, 'doctor') and
+    return (team.home_has_access(home, 'doctor') and
             learning.extension('memory_recall').config(home).get('diagnosis', {}).get('enabled') is True)
 
 
@@ -73,7 +73,7 @@ def context(home, learning, *, session_id, turn_id='', sender_id='', user_messag
         if parent_session_id or not learning.extension('diagnosis_requests').valid_run():
             return ''
     else:
-        if parent_session_id or not learning.extension('memory_live')._pre_owner(home, learning, session_id, sender_id, user_message):
+        if parent_session_id or not learning.extension('memory_live')._pre_owner(home, learning, session_id, sender_id, user_message, turn_id=turn_id):
             return ''
         text = learning.extension('work_runtime').clean_request(user_message)
         now = time.monotonic()

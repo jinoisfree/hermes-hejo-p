@@ -21,7 +21,7 @@ _spec.loader.exec_module(files)
 
 def _allowed() -> bool:
     from hermes_constants import get_hermes_home
-    return Path(get_hermes_home()).resolve() == team.home_of_role('work', Path.home() / '.hermes').resolve()
+    return Path(get_hermes_home()).resolve() == team.home_of_access('work', Path.home() / '.hermes').resolve()
 
 
 def candidates(records, cutoff):

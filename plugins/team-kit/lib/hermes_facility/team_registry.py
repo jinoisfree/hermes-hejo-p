@@ -1,14 +1,16 @@
-"""Role roster lookup from private owner/team.yaml; missing roles stay disabled."""
+"""Read employee access and the owner’s routing choice from their respective sources."""
 from __future__ import annotations
 
+from copy import deepcopy
 import logging
 import os
 from pathlib import Path
 
+from hermes_facility import read_cache
+
 logger = logging.getLogger(__name__)
 
-ROLES = ("personal", "work", "doctor", "wiki", "customers", "sns", "standby", "responder")
-_CACHE: dict[str, tuple] = {}
+ACCESS = ("personal", "work", "doctor", "wiki", "customers", "sns", "standby", "responder")
 _WARNED: set[tuple] = set()
 
 
@@ -31,7 +33,7 @@ def _warn(path: Path, reason: str) -> None:
     key = (str(path), reason)
     if key not in _WARNED:
         _WARNED.add(key)
-        logger.warning("team registry %s: %s; running with an empty roster (role features stay off)", path, reason)
+        logger.warning("team registry %s: %s", path, reason)
 
 
 def _parse(text: str):
@@ -43,49 +45,121 @@ def _parse(text: str):
         return YAML(typ="safe").load(text)
 
 
-def _read(path: Path) -> dict[str, dict]:
+def _stamp(path):
+    stat = path.stat()
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
+def _optional_stamp(path):
     try:
-        data = _parse(path.read_text(encoding="utf-8"))
+        return _stamp(path)
+    except OSError:
+        return None
+
+
+def _read_document(path: Path) -> dict:
+    def parse(text):
+        document = _parse(text)
+        if not isinstance(document, dict) or not isinstance(document.get("agents"), dict):
+            raise ValueError("TEAM_INVALID")
+        return document
+
+    return read_cache.remembered(
+        ("team", str(path)), _stamp(path), lambda: parse(path.read_text(encoding="utf-8")), share=True
+    )
+
+
+def read_team(root) -> dict:
+    """Return the validated roster document for an explicit home, including app grants."""
+    try:
+        return deepcopy(_read_document(Path(root) / "owner/team.yaml"))
+    except FileNotFoundError:
+        return {"version": 1, "agents": {}}
+
+
+def _first_available(ids):
+    return "default" if "default" in ids else (ids[0] if ids else None)
+
+
+def default_responder(agents, members=None):
+    """Resolve the responder from a normalized roster, then fall back in roster order."""
+    ids = [profile for profile in agents if members is None or profile in members]
+    return next(
+        (profile for profile in ids if "responder" in (agents[profile].get("roles") or ())),
+        _first_available(ids),
+    )
+
+
+def _routing_target(policy_path, ids):
+    try:
+        policy = read_cache.remembered(
+            ("team-routing", str(policy_path)), _stamp(policy_path),
+            lambda: _parse(policy_path.read_text(encoding="utf-8")), share=True,
+        )
+    except FileNotFoundError:
+        policy = None
+    except Exception as exc:
+        _warn(policy_path, f"unreadable routing policy ({type(exc).__name__})")
+        policy = None
+    routing = policy.get("routing") if isinstance(policy, dict) else None
+    configured = routing.get("default_responder") if isinstance(routing, dict) else None
+    return configured if isinstance(configured, str) and configured in ids else _first_available(ids)
+
+
+def _strings(value):
+    return tuple(str(v).strip() for v in value if str(v).strip()) if isinstance(value, (list, tuple)) else ()
+
+
+def _read(path: Path, policy_path: Path) -> dict[str, dict]:
+    try:
+        agents = _read_document(path)["agents"]
     except FileNotFoundError:
         _warn(path, "file not found")
         return {}
     except Exception as exc:
         _warn(path, f"unreadable ({type(exc).__name__})")
         return {}
-    agents = data.get("agents") if isinstance(data, dict) else None
-    if not isinstance(agents, dict) or not agents:
+    entries = {str(key).strip(): value for key, value in agents.items() if str(key).strip()}
+    if not entries:
         _warn(path, "no agents listed")
         return {}
-    roster: dict[str, dict] = {}
-    for key, value in agents.items():
-        profile = str(key).strip()
-        if not profile:
-            continue
+    target = _routing_target(policy_path, list(entries))
+    roster = {}
+    for profile, value in entries.items():
         value = value if isinstance(value, dict) else {}
-        roles = value.get("roles")
-        roles = tuple(str(r).strip() for r in roles if str(r).strip()) if isinstance(roles, (list, tuple)) else ()
+        if "roles" in value:
+            _warn(path, "legacy roles key present; access disabled for affected roster entries")
+            roles = ()
+        else:
+            roles = tuple(role for role in _strings(value.get("access")) if role != "responder")
+            if profile == target:
+                roles += ("responder",)
         name = str(value.get("name") or "").strip() or profile
-        aliases = value.get("aliases")
-        aliases = tuple(str(a).strip() for a in aliases if str(a).strip()) if isinstance(aliases, (list, tuple)) else ()
-        roster[profile] = {"name": name, "label": str(value.get("label") or "").strip() or name, "roles": roles,
-                           "aliases": aliases}
+        roster[profile] = {"name": name, "label": str(value.get("label") or "").strip() or name,
+                           "roles": roles, "aliases": _strings(value.get("aliases"))}
     return roster
 
 
+def _roster(path, policy_path):
+    return read_cache.remembered(
+        ("team-roster", str(path), str(policy_path)),
+        (_optional_stamp(path), _optional_stamp(policy_path)),
+        lambda: _read(path, policy_path), share=True,
+    )
+
+
+def roster_at(root) -> dict[str, dict]:
+    """Return the normalized roster for an explicit home, independent of process overrides."""
+    owner = Path(root) / "owner"
+    return _roster(owner / "team.yaml", owner / "policy.yaml")
+
+
 def roster() -> dict[str, dict]:
-    """명부 전체(파일 수정 시각이 바뀔 때만 다시 읽는다)."""
+    """Return the normalized roster for this process."""
     path = team_file()
-    try:
-        stat = path.stat()
-        stamp = (stat.st_mtime_ns, stat.st_size)
-    except OSError:
-        stamp = None
-    cached = _CACHE.get(str(path))
-    if cached and cached[0] == stamp:
-        return cached[1]
-    value = _read(path)
-    _CACHE[str(path)] = (stamp, value)
-    return value
+    owner = path.parent if path.parent.name == "owner" else root_home() / "owner"
+    policy = os.environ.get("HERMES_OWNER_POLICY_FILE")
+    return _roster(path, Path(policy) if policy else owner / "policy.yaml")
 
 
 def profiles() -> tuple[str, ...]:
@@ -107,13 +181,13 @@ def first_with(role: str):
     return found[0] if found else None
 
 
-def has_role(profile, *roles: str) -> bool:
+def has_access(profile, *roles: str) -> bool:
     """profile이 roles 중 하나라도 가지면 참. 명부에 없는 id는 항상 거짓."""
     entry = roster().get(str(profile or "").strip())
     return bool(entry) and any(role in entry["roles"] for role in roles)
 
 
-def roles_of(profile) -> tuple[str, ...]:
+def access_of(profile) -> tuple[str, ...]:
     entry = roster().get(str(profile or "").strip())
     return entry["roles"] if entry else ()
 
@@ -133,7 +207,7 @@ def label_of(profile) -> str:
 def pick(table: dict, profile, *default):
     """직책 이름을 키로 가진 표에서 profile이 가진 첫 직책의 값. 없으면 default(주면) 아니면 KeyError."""
     for role, value in table.items():
-        if has_role(profile, role):
+        if has_access(profile, role):
             return value
     if default:
         return default[0]
@@ -152,7 +226,7 @@ def home_of(profile: str, root=None) -> Path:
     return base if profile == "default" else base / "profiles" / profile
 
 
-def home_of_role(role: str, root=None) -> Path:
+def home_of_access(role: str, root=None) -> Path:
     """직책 담당자의 홈. 담당자가 없으면 존재하지 않는 자리 표시 경로(읽기·쓰기가 모두 실패하도록)."""
     profile = first_with(role)
     if profile is None:
@@ -178,5 +252,5 @@ def profile_of_home(home) -> str | None:
     return None
 
 
-def home_has_role(home, *roles: str) -> bool:
-    return has_role(profile_of_home(home), *roles)
+def home_has_access(home, *roles: str) -> bool:
+    return has_access(profile_of_home(home), *roles)

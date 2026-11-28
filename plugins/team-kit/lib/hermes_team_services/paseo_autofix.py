@@ -977,7 +977,7 @@ def profile_label(profile):
     """보고 제목에 쓰는 직원 이름(루트는 '루트', 진단 담당·명부에 없는 id는 '조직원')."""
     if profile == 'default':
         return '루트'
-    return team.name_of(profile) if team.roles_of(profile) and not team.has_role(profile, 'doctor') else '조직원'
+    return team.name_of(profile) if team.access_of(profile) and not team.has_access(profile, 'doctor') else '조직원'
 
 
 def split_fix_marker(answer):

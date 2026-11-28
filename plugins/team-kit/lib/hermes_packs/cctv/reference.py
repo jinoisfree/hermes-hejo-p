@@ -1,6 +1,6 @@
 """Reference photos the owner teaches the check with, and the one tool that manages them.
 
-A photo comes from the owner's latest Slack message or a recent inspection in that same conversation,
+A photo comes from the owner's latest message or a recent inspection in that same conversation,
 and the owner's words are quoted. Customer sessions, scheduled runs and one-shot sessions cannot store,
 list or delete anything."""
 import contextlib
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import uuid
@@ -46,16 +47,20 @@ def _index_path(home):
     return state.reference_folder(home) / 'index.json'
 
 
+def _read_index(home):
+    try:
+        return json.loads(_index_path(home).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {'version': 1, 'items': []}
+
+
 @contextlib.contextmanager
 def _index(home):
     folder = state.reference_folder(home)
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / 'index.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            data = json.loads(_index_path(home).read_text(encoding='utf-8'))
-        except FileNotFoundError:
-            data = {'version': 1, 'items': []}
+        data = _read_index(home)
 
         def save():
             fd, temporary = tempfile.mkstemp(prefix='.index-', dir=folder)
@@ -118,17 +123,29 @@ def _checked_image(home):
     return path, {'source': 'check', 'osd_time': record.get('osd_time')}
 
 
-def _image(home, wanted, message, media):
-    """The attached file the owner's message names, inside the staff member's own image cache.
-    `media` holds the paths of the gateway's leading picture notes (already verified with the owner header);
-    a path may also appear in the text itself as a native-image hint."""
-    attached = [Path(p.strip()) for p in [*media, *ATTACHED.findall(message)]]
-    attached = list(dict.fromkeys(attached))
+def _image(home, wanted, owner):
+    """Select the owner's current attachment, using the cache rule for legacy hints."""
+    media = [Path(path.strip()) for path in owner['media']]
+    hints = [Path(path.strip()) for path in ATTACHED.findall(owner['text'])]
+    attached = list(dict.fromkeys([*media, *hints]))
     if wanted:
-        attached = [p for p in attached if str(p) == str(wanted)]
+        attached = [path for path in attached if str(path) == str(wanted)]
     if len(attached) != 1:
         raise ValueError('CCTV_REFERENCE_IMAGE_REQUIRED')
-    path = attached[0].resolve()
+
+    selected = attached[0]
+    if owner.get('platform') == 'hejo' and selected in media:
+        # The gate registers absolute paths with no symlink components.
+        try:
+            entry = selected.lstat()
+            if (stat.S_ISREG(entry.st_mode) and selected == selected.resolve(strict=True)
+                    and selected.suffix.lower() in EXTENSIONS and entry.st_size <= MAX_BYTES):
+                return selected
+        except (OSError, RuntimeError, ValueError):
+            pass
+        raise ValueError('CCTV_REFERENCE_IMAGE_INVALID')
+
+    path = selected.resolve()
     caches = [(Path(home) / 'cache' / 'images').resolve(), (Path(home) / 'image_cache').resolve()]
     if (not any(path.is_relative_to(cache) for cache in caches) or path.suffix.lower() not in EXTENSIONS
             or not path.is_file() or path.stat().st_size > MAX_BYTES):
@@ -136,7 +153,7 @@ def _image(home, wanted, message, media):
     return path
 
 
-def _add(home, args, message, media):
+def _add(home, args, owner):
     label, note = args.get('label'), str(args.get('note') or '')
     if label not in LABELS or len(note) > NOTE_LIMIT:
         raise ValueError('CCTV_REFERENCE_ARGUMENTS_INVALID')
@@ -145,7 +162,7 @@ def _add(home, args, message, media):
     if args.get('from_check'):
         source, metadata = _checked_image(home)
     else:
-        source, metadata = _image(home, args.get('image_path'), message, media), {}
+        source, metadata = _image(home, args.get('image_path'), owner), {}
     identifier = uuid.uuid4().hex[:8]
     name = identifier + source.suffix.lower()
     with _index(home) as (items, save):
@@ -155,11 +172,31 @@ def _add(home, args, message, media):
     return {'ok': True, 'id': identifier, 'label': label, **({'osd_time': metadata['osd_time']} if metadata else {})}
 
 
+def _find(items, identifier):
+    found = next((item for item in items if item['id'] == identifier), None)
+    if found is None:
+        raise ValueError('CCTV_REFERENCE_UNKNOWN')
+    return found
+
+
+def _stored_image(home, identifier):
+    # The index is published by atomic replacement. Reading it needs no lock file.
+    home = Path(home).resolve()
+    folder = state.reference_folder(home)
+    if folder.resolve() != folder or _index_path(home).is_symlink():
+        raise ValueError('CCTV_REFERENCE_IMAGE_INVALID')
+    item = _find(_read_index(home)['items'], identifier)
+    if item['label'] in ('비', '비아님'):
+        raise ValueError('CCTV_REFERENCE_UNKNOWN')
+    path = folder / item['file']
+    if path.parent != folder or path.is_symlink() or not path.is_file():
+        raise ValueError('CCTV_REFERENCE_IMAGE_INVALID')
+    return path
+
+
 def _remove(home, identifier):
     with _index(home) as (items, save):
-        found = next((item for item in items if item['id'] == identifier), None)
-        if found is None:
-            raise ValueError('CCTV_REFERENCE_UNKNOWN')
+        found = _find(items, identifier)
         items.remove(found)
         save()
         (state.reference_folder(home) / found['file']).unlink(missing_ok=True)
@@ -189,10 +226,10 @@ class Authority:
         return None
 
     def owner_message(self, session_id):
-        """The owner's latest message as the learning service verified it: {'text': ..., 'media': [...]}."""
+        """The owner's latest verified text and attachments, with their transport."""
         from hermes_team_services import learning
         found = learning.source(self.home, str(session_id or ''))
-        return {'text': found['text'], 'media': list(found.get('media', []))}
+        return {'text': found['text'], 'media': list(found.get('media', [])), 'platform': found.get('platform')}
 
 
 def handle(home, args, *, session_id=None, authority=None, **_):
@@ -210,13 +247,12 @@ def handle(home, args, *, session_id=None, authority=None, **_):
             raise ValueError('CCTV_REFERENCE_ARGUMENTS_INVALID')
         try:
             owner = authority.owner_message(session_id)
-            message, media = owner['text'], owner['media']
         except (ValueError, OSError) as error:
             raise ValueError('CCTV_REFERENCE_OWNER_MESSAGE_UNVERIFIED') from error
         said = args.get('user_said')
-        if not isinstance(said, str) or not said.strip() or _squash(said) not in _squash(message):
+        if not isinstance(said, str) or not said.strip() or _squash(said) not in _squash(owner['text']):
             raise ValueError('CCTV_REFERENCE_QUOTE_MISMATCH')
-        result = _add(home, args, message, media) if action == 'add' else _remove(home, str(args.get('id') or ''))
+        result = _add(home, args, owner) if action == 'add' else _remove(home, str(args.get('id') or ''))
         return json.dumps(result, ensure_ascii=False)
     except ValueError as error:
         reply = {'ok': False, 'error': str(error)}

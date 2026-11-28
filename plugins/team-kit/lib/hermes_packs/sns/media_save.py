@@ -31,8 +31,8 @@ def problem(td, name='media_save', args=None):
         return None
     from hermes_constants import get_hermes_home
     home = Path(get_hermes_home()).resolve()
-    if (config(td).get('enabled') is not True or not team.has_role(td.personal_roles.profile(td), 'personal')
-            or not team.home_has_role(home, 'personal')):
+    if (config(td).get('enabled') is not True or not team.has_access(td.personal_roles.profile(td), 'personal')
+            or not team.home_has_access(home, 'personal')):
         return 'MEDIA_SAVE_DISABLED'
     # Reuse the shell policy's cron/Kanban/oneshot/diagnosis/background-review checks.
     if not td.selected_skills.owner_chat(td):

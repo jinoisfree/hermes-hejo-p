@@ -3,6 +3,10 @@ version: 0.6.17
 description: "Governed workflow budgets, EventKit calendar executor, canonical ownership."
 author: Hermes Community
 provides_tools:
+  - google_mail_workspace
+  - google_calendar_workspace
+  - google_files_workspace
+  - google_contacts_workspace
   - media_save
   - linked_work_read
   - mail_work

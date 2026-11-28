@@ -10,6 +10,7 @@ if _owner_library not in _owner_sys.path:
 from hermes_facility.owner_text import render as _owner_text, repository as _repository
 
 import argparse
+import asyncio
 from collections import Counter
 from datetime import date, datetime, time as daytime, timedelta
 import hashlib
@@ -24,6 +25,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import importlib.util as _ilu, pathlib as _pl, sys as _sys
 team = _sys.modules.get('hermes_team_registry')
@@ -51,7 +53,7 @@ L = R.learning
 E = module('error_digest')
 KST = R.KST
 ROOT = Path.home() / '.hermes'
-HOME = team.home_of_role('doctor', ROOT)
+HOME = team.home_of_access('doctor', ROOT)
 DOCTOR_ID = team.first_with('doctor') or 'doctor'
 PERSONAL_ID = team.first_with('personal') or 'personal'
 CUSTOMERS_ID = team.first_with('customers') or 'customers'
@@ -1072,6 +1074,9 @@ def classify_reply(text, count, *, autofix=False):
 
 def skip_report_thread(home, event=None, **_):
     """Let 진단담당 answer ordinary questions; poll alone handles the owner's report decisions."""
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     try:
         source = getattr(event, 'source', None)
         platform = str(getattr(getattr(source, 'platform', None), 'value', ''))
@@ -1125,17 +1130,42 @@ def autofix_thread_reply(home, event, source, thread):
     # The same thread asks the daily-cap question before the fix and carries the result after it: while the
     # job waits for the owner, 승인/거절/확인 answer the cap; afterwards 확인 acknowledges the result; the runtime publishes only missing patches.
     waiting = fix.load(home)['jobs'].get(key, {}).get('status') == fix.WAITING_OWNER
-    if waiting and action in fix.CAP_ANSWERS:
-        reply = fix.decide_cap(home, key, action)
-    elif action not in ('확인', *fix.UNDO):
+    cap = waiting and action in fix.CAP_ANSWERS
+    if not cap and action not in ('확인', *fix.UNDO):
         return None
+    message_id = str(getattr(event, 'message_id', '') or time.time())
+
+    def finish():
+        with _AUTOFIX_REPLY_LOCK:
+            reply = fix.decide_cap(home, key, action) if cap else fix.request(home, key, action, message_id)
+            job = fix.load(home)['jobs'][key]
+            if reply:
+                receipt = fix.say(home, job, reply)
+                fix.record_receipt(home, key, str(getattr(event, 'message_id', '') or job.get('receipt_source', '')), receipt)
+
+    if D.platform(home) == 'hejo' and _on_running_loop():
+        # hejo's post.sock is served by this same gateway loop: a blocking call from this hook would wait
+        # on itself until the 20s socket timeout and stall every platform (night-2026-11-28).
+        def worker():
+            try:
+                finish()
+            except Exception as exc:
+                print(f'autofix thread reply failed ({type(exc).__name__})', file=sys.stderr)
+        threading.Thread(target=worker, name='autofix-thread-reply', daemon=True).start()
     else:
-        reply = fix.request(home, key, action, str(getattr(event, 'message_id', '') or time.time()))
-    job = fix.load(home)['jobs'][key]
-    if reply:
-        receipt = fix.say(home, job, reply)
-        fix.record_receipt(home, key, str(getattr(event, 'message_id', '') or job.get('receipt_source', '')), receipt)
+        finish()
     return {'action': 'skip', 'reason': 'autofix_thread'}
+
+
+_AUTOFIX_REPLY_LOCK = threading.Lock()
+
+
+def _on_running_loop():
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 def paint_decisions(home, state, key, report):

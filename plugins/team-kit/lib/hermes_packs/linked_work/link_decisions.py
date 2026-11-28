@@ -20,7 +20,7 @@ from hermes_facility import team_registry as team
 
 def enabled(home):
     import hermes_yaml
-    if not team.home_has_role(home, 'work'):
+    if not team.home_has_access(home, 'work'):
         return False
     try:
         cfg = hermes_yaml.safe_load((Path(home)/'config.yaml').read_text()) or {}
@@ -304,6 +304,9 @@ class Decisions:
 
 
 async def dispatch(home, event=None, **_):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     if not enabled(home):return None
     if not (Path(home)/'state/link-decisions.json').is_file():return None
     source=getattr(event,'source',None)

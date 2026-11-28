@@ -516,7 +516,7 @@ def handle(config, home, args, *, kind, session_id="", opener=None, **kwargs):
     try:
         valid_target = (D.target(home, 'reports', slack=lambda: CHANNEL) if D.platform(home) == 'hejo'
                         else CHANNEL and config.get('channel') == CHANNEL)
-        if not enabled(config) or not valid_target or not team.home_has_role(home, 'personal', 'work'):
+        if not enabled(config) or not valid_target or not team.home_has_access(home, 'personal', 'work'):
             raise ValueError("deadline_watch_disabled_or_invalid_scope")
         if set(args) - set(SCHEMA["parameters"]["properties"]):
             raise ValueError("unexpected_arguments")

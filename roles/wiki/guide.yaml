@@ -1,0 +1,4 @@
+core_toolsets:
+  - hermes-slack
+  - memory
+  - session_search

@@ -66,7 +66,7 @@ def observe(store, key, receipt):
 
 def handle(cfg, store, key, turn, args):
     from hermes_router.project_requests import direct_request
-    if team.has_role(turn['source']['profile'], 'doctor'):
+    if team.has_access(turn['source']['profile'], 'doctor'):
         raise ValueError(_owner_text('<<doctor_name>>에게 개인 업무·문서 연결을 전달하지 않는다.'))
     project = store.get(key)
     ids = project.get('common_ids', [])
@@ -77,7 +77,7 @@ def handle(cfg, store, key, turn, args):
         ids = [common_id]
     database = registry(cfg)
     if args['action'] == 'link_result':
-        if not team.has_role(turn['source']['profile'], 'work'):
+        if not team.has_access(turn['source']['profile'], 'work'):
             raise ValueError(_owner_text('Notion 결과 연결은 <<work_name>>만 한다.'))
         if len(ids) != 1:
             raise ValueError('common_id로 연결할 공통 업무 하나를 지정한다.')

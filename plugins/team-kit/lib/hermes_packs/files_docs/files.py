@@ -482,6 +482,48 @@ def renders() -> Path:
     return Path(get_hermes_dir("cache/doc-pages", "doc_pages")).resolve()
 
 
+def hejo_attachment(path: Any) -> Path | None:
+    """A file attached in hejo to this employee, for reading only. hejo keeps every employee's
+    attachments in one shared folder (<root>/shared/hejo/files/<file_id>/<name>), so the folder
+    itself is never opened: only a file its journal records for this profile passes."""
+    from hermes_constants import get_default_hermes_root, get_hermes_home
+    try:
+        home = Path(get_hermes_home()).resolve()
+        root = Path(get_default_hermes_root(home=home)).resolve()
+        target = Path(str(path or "")).expanduser()
+        if not target.is_absolute():
+            return None
+        target = target.resolve()
+        rest = target.relative_to(root / "shared" / "hejo" / "files").parts
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if len(rest) != 2 or rest[0].startswith(".") or not target.is_file():
+        return None
+    employee = "default" if home == root else home.name if home.parent == root / "profiles" else None
+    if employee is None:
+        return None
+    for journal in sorted((root / "shared" / "hejo" / "journal").glob("*.jsonl")):
+        try:
+            lines = journal.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in lines:
+            if rest[0] not in line:
+                continue
+            try:
+                entries = json.loads(line).get("_meta", {}).get("files", [])
+            except (ValueError, AttributeError):
+                continue
+            for entry in entries if isinstance(entries, list) else []:
+                try:
+                    if (entry.get("file_id") == rest[0] and entry.get("employee") == employee
+                            and Path(str(entry.get("path"))).resolve() == target):
+                        return target
+                except (AttributeError, OSError, RuntimeError):
+                    continue
+    return None
+
+
 def inside(path: Any, roots: list[Path]) -> Path | None:
     """The resolved path when it is absolute and lies in one of ``roots``, else None. Links are
     followed first, so one that points out of a root does not pass."""
@@ -532,7 +574,8 @@ def _path_problem(tool_name: str, args: dict[str, Any], roots: list[Path]) -> st
                 return reason
         return None
     if tool_name == VIEW_TOOL:
-        target = inside(args.get("image_url"), [*roots, attachments(), image_attachments(), renders()])
+        target = (inside(args.get("image_url"), [*roots, attachments(), image_attachments(), renders()])
+                  or hejo_attachment(args.get("image_url")))
         if target is None or not target.is_file() or target.suffix.lower() not in IMAGE_TYPES:
             return (f"vision_analyze here opens only an image file by absolute path inside the readable folders ({named}), "
                     "an image the user attached in chat, or a page image made by pdf_render; web addresses are not opened")
@@ -540,7 +583,7 @@ def _path_problem(tool_name: str, args: dict[str, Any], roots: list[Path]) -> st
     if tool_name in READ_TOOLS:
         if tool_name == "file_list" and not str(args.get("path") or "").strip():
             return None
-        target = inside(args.get("path"), [*roots, attachments(), image_attachments()])
+        target = inside(args.get("path"), [*roots, attachments(), image_attachments()]) or hejo_attachment(args.get("path"))
         if target is None:
             return (f"{tool_name} needs an absolute path inside the readable folders ({named}) "
                     "or a file the user attached in chat")
@@ -1372,7 +1415,7 @@ def doc_read(config: Any, args: dict[str, Any], runner: Any = None, **_: Any) ->
         return _error(reason)
     if reason := _prepare_document_inputs("doc_read", args, roots):
         return _error(reason)
-    path = inside(args.get("path"), [*roots, attachments(), image_attachments()])
+    path = inside(args.get("path"), [*roots, attachments(), image_attachments()]) or hejo_attachment(args.get("path"))
     job = {"kind": "read_" + READ_DOC_KINDS[path.suffix.lower()], "source": str(path),
            "sheet": args.get("sheet"), "range": args.get("range"), "offset": args.get("offset"), "pages": args.get("pages")}
     return _ask(job, runner=runner)
@@ -1385,7 +1428,7 @@ def pdf_render(config: Any, args: dict[str, Any], runner: Any = None, **_: Any) 
         return _error(reason)
     if reason := _prepare_document_inputs("pdf_render", args, roots):
         return _error(reason)
-    path = inside(args.get("path"), [*roots, attachments(), image_attachments()])
+    path = inside(args.get("path"), [*roots, attachments(), image_attachments()]) or hejo_attachment(args.get("path"))
     cache = renders()
     try:
         cache.mkdir(parents=True, exist_ok=True)

@@ -21,11 +21,11 @@ if team is None:
     team = _sys.modules['hermes_team_registry'] = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(team)
 
-# 요청 대상 직원: 명부 전체에서 대기(standby) 직원을 뺀다. ROLES·LIMITS는 직책별 설명이다.
-NAMES = {p: team.label_of(p) for p in team.profiles() if not team.has_role(p, 'standby')}
+# 요청 대상 직원: 명부 전체에서 대기(standby) 직원을 뺀다. ACCESS·LIMITS는 직책별 설명이다.
+NAMES = {p: team.label_of(p) for p in team.profiles() if not team.has_access(p, 'standby')}
 
 
-ROLES = {'wiki': 'Wiki·지식·기억', 'personal': _owner_text('AI 아이디어 탐색·일반 대화·개인 범위(개인메모·개인 목록·<<owner_account>>)'),
+ACCESS = {'wiki': 'Wiki·지식·기억', 'personal': _owner_text('AI 아이디어 탐색·일반 대화·개인 범위(개인메모·개인 목록·<<owner_account>>)'),
          'work': '회사 업무 전체(메모·일정·Notion·메일·파일 조회·실행·종합 보고·마감)',
          'customers': '고객 상담·SNS·소식', 'doctor': 'Hermes·hejo 읽기 전용 시스템 진단'}
 LIMITS = {'wiki': 'Wiki 게시·승격·삭제는 기존 승인. 다른 담당자의 업무 원본은 변경하지 않음.',
@@ -71,7 +71,7 @@ def capabilities(home, learning, cfg, args):
             tools.append({'name': name, 'configured': name in catalog, 'registered': name in registered,
                           'actions': schema.get('properties', {}).get('action', {}).get('enum'),
                           'required_arguments': schema.get('required', [])})
-        rows.append({'profile': target, 'name': NAMES[target], 'role': team.pick(ROLES, target),
+        rows.append({'profile': target, 'name': NAMES[target], 'role': team.pick(ACCESS, target),
                      'limits': team.pick(LIMITS, target), 'tools': tools})
     return {'ok': True, 'agents': rows, 'connection_verified': False, 'execution_authorized': False,
             'notice': _owner_text('실제 설정·등록 도구다. 읽기와 쓰기 동작·필수 인자를 구분한다. 외부 권한·로그인·연결·실행 성공은 별도 확인해야 한다. 자기 도구로 가능한 일은 직접 처리한다. <<personal_name>>→<<work_name>> dispatch와 <<work_name>>→<<personal_name>>의 메일 dispatch(rule.tools)는 auto_referrals 설정 시 plan 후 묻지 않고 넘기며, 담당자의 같은 스레드 답변을 중복 설명하지 않는다. 그 외 담당자·consult/handoff는 기존 버튼 승인 후 전달한다. 발송·삭제 승인은 별도다.')}
@@ -106,15 +106,15 @@ def task_for(project, task_id, turn, mode):
         raise ValueError('선행 단계가 아직 끝나지 않았다.')
     if any(a.get('task_id') == task_id for a in project.get('approvals', [])):
         raise ValueError('발송·변경 승인이 걸린 단계는 기존 담당자에게 이어서 요청해야 한다.')
-    if team.has_role(task['profile'], 'doctor') and mode != 'handoff':
+    if team.has_access(task['profile'], 'doctor') and mode != 'handoff':
         raise ValueError(_owner_text('<<doctor_name>>은 기존 시스템 진단 요청이나 실제 소유자 호출로 연결한다.'))
     return task
 
 
 def auto_pair(source, target):
     """자동 인계 쌍: 개인 비서 -> 업무 비서, 업무 비서 -> 개인 비서."""
-    return ((team.has_role(source, 'personal') and team.has_role(target, 'work'))
-            or (team.has_role(source, 'work') and team.has_role(target, 'personal')))
+    return ((team.has_access(source, 'personal') and team.has_access(target, 'work'))
+            or (team.has_access(source, 'work') and team.has_access(target, 'personal')))
 
 
 def fingerprint(task, turn, mode):

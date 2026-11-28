@@ -34,7 +34,7 @@ _LOCK = threading.RLock()
 SHARED_READS = {"file_list", "search_files", "read_file", "folder_scan", "doc_read", "file_location", "pdf_render", "web_search", "web_extract", "doc_compare", "table_analyze"}
 RECORD_ONLY = {"team_project", "team_work", "team_recall", "team_learn", "team_learn_review", "team_skill_review", "skill_view", "skills_list", "memory", "todo_list"}
 # 프로젝트 대상 직원: 명부 전체에서 대기(standby) 직원을 뺀다.
-PROFILES = {p for p in team.profiles() if not team.has_role(p, 'standby')}
+PROFILES = {p for p in team.profiles() if not team.has_access(p, 'standby')}
 GMAIL_NATIVE_WRITES = frozenset({"label_create", "label_apply", "filter_create", "filter_delete", "mail_organize", "inbox_restore"})
 NOTE = _owner_text("""[현재 프로젝트 — 같은 스레드 안에서 이어가는 작업]
 이 스레드는 하나의 프로젝트다. 다른 스레드의 작업·승인·자료를 자동으로 가져오지 않는다.
@@ -189,12 +189,12 @@ def context_note(project, turn):
 
 
 def view(project, *, compact=False, profile=None):
-    if team.has_role(profile, 'doctor'):
+    if team.has_access(profile, 'doctor'):
         project = dict(project, title='hejo·Hermes 시스템 진단', goal='시스템 상태와 실행 근거만 확인한다.',
                        facts=[], decisions=[], handoff=None, approvals=[],
-                       tasks=[t for t in project['tasks'] if team.has_role(t['profile'], 'doctor') and re.search(r'ddots|디닷|디도츠|hermes|헤르메스|게이트웨이|gateway|런타임|runtime', t['title'], re.I)])
+                       tasks=[t for t in project['tasks'] if team.has_access(t['profile'], 'doctor') and re.search(r'ddots|디닷|디도츠|hermes|헤르메스|게이트웨이|gateway|런타임|runtime', t['title'], re.I)])
     result = {k: project.get(k, []) for k in ("title", "goal", "status", "current_profile", "tasks", "facts", "decisions", "approvals", "handoff", "updated_at")}
-    if not team.has_role(profile, 'doctor'):
+    if not team.has_access(profile, 'doctor'):
         result.update(required_outputs=project.get('required_outputs', []), resumed_from=project.get('resumed_from', {}))
         result.update(origin=project.get('origin'), last_discussion=project.get('last_discussion'))
         result.update(review_state=project.get('review_state'), verified_existing=project.get('verified_existing'))
@@ -243,7 +243,7 @@ def guard(home, learning, *, tool_name, args, session_id, turn_id="", tool_call_
         ProjectStore(settings(home, learning)['store_path']), turn['project'], now=time.time()).get('followup_pending')
     if pending and not (tool_name == 'team_project' and (args or {}).get('action', 'read') in {'read', 'list', 'search', 'resume'}):
         return {'action': 'block', 'message': '후속 요청의 원래 업무 링크를 먼저 확인받아 resume해야 한다. 원본 쓰기·발송 금지.'}
-    if team.has_role(turn['source']['profile'], 'doctor') and not (
+    if team.has_access(turn['source']['profile'], 'doctor') and not (
         tool_name.startswith('diagnosis_') or tool_name in {'team_project', 'skill_view', 'skills_list',
             'team_recall', 'team_learn', 'team_learn_review', 'team_skill_review', 'memory', 'request_usage_lookup'}
     ):
@@ -351,7 +351,7 @@ def observe(home, learning, *, session_id, turn_id="", tool_name="", tool_call_i
 def source_excerpt(home, learning, project, source_id, *, query="", profile=None):
     """Read only an explicitly linked receipt's original tool result in this thread."""
     consult = next((t for t in project["tasks"] if t["id"] == source_id and t.get("consult", {}).get("status") == "reported"), None)
-    if team.has_role(profile, 'doctor'):
+    if team.has_access(profile, 'doctor'):
         raise ValueError(_owner_text('<<doctor_name>>에게 문서·다른 담당자의 조회 원문을 전달하지 않는다. 시스템 진단 도구를 사용한다.'))
     if source_id == 'origin' and project.get('origin'):
         return {'source_id': 'origin', 'excerpt': project['origin']['text'], 'url': project['origin']['url'],
@@ -556,7 +556,7 @@ def ended(home, learning, *, turn_id="", assistant_response="", **_):
     receipts = [r for k, r in turn["receipts"].items() if k not in turn["recorded"] and r["tool"] not in {"skill_view", "skills_list", "team_work", "team_recall"}]
     if not receipts:
         # Keep a bounded response checkpoint, never mark discussion as execution.
-        if assistant_response and not team.has_role(turn['source']['profile'], 'doctor'):
+        if assistant_response and not team.has_access(turn['source']['profile'], 'doctor'):
             summary = str(assistant_response)[:1000]
             learning.safe_text(summary)
             def checkpoint(data):

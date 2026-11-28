@@ -8,6 +8,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from hermes_facility import team_registry
+
 RUN_FIELDS = frozenset({'next_run_at', 'last_run_at', 'last_status', 'last_error', 'last_delivery_error',
     'failure_streak', 'monitor_state', 'last_failure', 'last_delivery_unverified', 'fire_claim', 'last_dispatch',
     'created_at', 'state', 'paused_at', 'pending_slot', 'manual_run_prompt', 'quota_hold_until'})
@@ -36,7 +38,7 @@ def digest(value):
 
 def rendered(root):
     root = Path(root)
-    roster = read(root / 'owner/team.yaml')['agents']
+    roster = team_registry.roster_at(root)
     templates = read(root / 'schedules/templates.json')['templates']
     policy = read(root / 'owner/policy.yaml')
     if policy.get('version') != 1:
@@ -44,7 +46,7 @@ def rendered(root):
     output = {}
     for binding in policy['schedule_bindings']:
         template = templates[binding['template']]
-        profiles = [name for name, agent in roster.items() if template['role'] in agent.get('roles', [])]
+        profiles = [name for name, agent in roster.items() if template['role'] in agent['roles']]
         if len(profiles) != 1:
             raise ValueError('schedule role must resolve to exactly one profile: ' + template['role'])
         value = deepcopy(template['defaults'])

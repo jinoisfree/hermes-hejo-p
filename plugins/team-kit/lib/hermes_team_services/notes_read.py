@@ -92,7 +92,7 @@ def query(args, runner=None, home=None):
         raise ReadError('summary는 폴더별 전체 개수 조회입니다. 검색어·본문·offset과 함께 쓰지 마세요.')
     from hermes_facility.app_scope import note_source
     from hermes_packs.notes import obsidian_notes
-    if note_source() == 'obsidian' or (note_source() is None and home is not None and team.home_has_role(home, 'work') and obsidian_notes.disk.enabled(home)):
+    if note_source() == 'obsidian' or (note_source() is None and home is not None and team.home_has_access(home, 'work') and obsidian_notes.disk.enabled(home)):
         return obsidian_notes.read_tool(args)
     command = ['/usr/bin/osascript', '-l', 'JavaScript', str(Path(__file__).with_name('apple_notes_lookup.js')),
                args.get('query', '').strip(), args.get('folder', '').strip(), str(limit),

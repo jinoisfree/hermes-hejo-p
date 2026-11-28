@@ -95,7 +95,6 @@ from .owner_context import (
     _append_request_policy,
     _reads_the_web,
     _lead_browse_context,
-    _wiki_direct_llm_request,
     _lead_learning_enabled,
     _lead_chat_policy,
     _lead_file_policy,

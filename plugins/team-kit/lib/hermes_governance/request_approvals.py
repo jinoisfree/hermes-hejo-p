@@ -7,11 +7,84 @@ import json
 import threading
 import time
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from types import SimpleNamespace
 
 _SHARED = sys.modules.setdefault('_hermes_request_write_permits', SimpleNamespace(lock=threading.RLock(), plans={}))
 LOCK, PLANS = _SHARED.lock, _SHARED.plans
-WRITES = {'personal_work_bundle', 'gmail_direct', 'calendar_direct_mutation',
+if not hasattr(_SHARED, 'google_calls'): _SHARED.google_calls = {}
+_GOOGLE_PREPARED = ContextVar('google_native_prepared', default=None)
+
+
+def prepared_google(): return _GOOGLE_PREPARED.get()
+
+
+def remember_prepared(td, tool, args, context, value):
+    key = (scope(td, context), str(context.get('tool_call_id') or ''), digest(tool, args))
+    with LOCK:
+        row = _SHARED.google_calls.get(key)
+        if row is None: raise ValueError('GOOGLE_APPROVAL_BINDING_MISSING')
+        if len(row) > 2 and row[2] != value: raise ValueError('GOOGLE_FILE_CHANGED')
+        _SHARED.google_calls[key] = (*row[:2], value)
+
+
+GOOGLE_WRITES = {'google_mail_workspace', 'google_calendar_workspace', 'google_files_workspace', 'google_contacts_workspace', 'gmail_direct', 'calendar_direct_mutation', 'google_calendar_color_set', 'personal_work_bundle'}
+
+
+def google_binding(td, tool, args=None):
+    if tool not in GOOGLE_WRITES: return None
+    from hermes_facility import google_connection as google, team_registry as team
+    profile = td.personal_roles.profile(td)
+    if not team.has_access(profile, 'personal'): return None
+    root = td._gmail_root()
+    args = args or {}
+    if tool == 'gmail_direct':
+        from hermes_facility import app_scope
+        chosen = app_scope.selection(team.home_of(profile, root), 'mail_accounts')
+        if chosen is not None and str(args.get('account') or '').casefold() in {str(v).casefold() for v in chosen}: return None
+    if tool in {'calendar_direct_mutation', 'personal_work_bundle'}:
+        from hermes_governance import calendar_undo
+        with calendar_undo.binding(team.home_of(profile, root)):
+            if not calendar_undo.google_backend(td): return None
+        if tool == 'personal_work_bundle':
+            if any(k in args for k in ('capture', 'scope_change')): return None
+            operations, _, error = td._validate_bundle(td._normalize_personal_bundle_args(args))
+            if error or not any(op.get('domain') == 'calendar' for op in operations): return None
+    return (str(root), profile, google.job_binding(root, profile))
+
+
+def remember_google(td, tool, args, context):
+    binding = google_binding(td, tool, args)
+    if binding is None: return
+    key = (scope(td, context), str(context.get('tool_call_id') or ''), digest(tool, args))
+    with LOCK:
+        now = time.monotonic()
+        for k, row in list(_SHARED.google_calls.items()):
+            if now - row[0] > 3600: _SHARED.google_calls.pop(k, None)
+        _SHARED.google_calls.setdefault(key, (now, binding))
+
+
+@contextmanager
+def google_execution(td, tool, args, context):
+    current = google_binding(td, tool, args)
+    if current is None:
+        yield
+        return
+    key = (scope(td, context), str(context.get('tool_call_id') or ''), digest(tool, args))
+    with LOCK: row = _SHARED.google_calls.pop(key, None)
+    if row is None:
+        if current[2] is not None: raise ValueError('GOOGLE_APPROVAL_BINDING_MISSING')
+        yield
+        return
+    if time.monotonic() - row[0] > 3600 or row[1] != current: raise ValueError('ACCOUNT_CHANGED')
+    from hermes_facility import google_connection as google
+    token = _GOOGLE_PREPARED.set(row[2] if len(row) > 2 else None)
+    try:
+        with google.request_binding(*row[1]): yield
+    finally: _GOOGLE_PREPARED.reset(token)
+
+WRITES = {'google_mail_workspace', 'google_calendar_workspace', 'google_files_workspace', 'google_contacts_workspace', 'personal_work_bundle', 'gmail_direct', 'calendar_direct_mutation',
           'apple_notes_direct_mutation', 'contacts_direct_mutation', 'google_calendar_color_set', 'notion',
           'file_move', 'file_copy', 'folder_create', 'doc_edit', 'pdf_pages', 'doc_convert', 'doc_fill',
           'write_file', 'patch', 'file_trash', 'file_link'}
@@ -56,7 +129,18 @@ def allowed(td, tool, args, context):
     with LOCK:
         prune()
         return any(row['scope'] == identity and row['approved'] and wanted in row['digests']
-                   and wanted not in row['used'] for row in PLANS.values())
+                   and wanted not in row['used'] and row.get('google_bindings', {}).get(wanted) == google_binding(td, tool, args) for row in PLANS.values())
+
+
+def plan_prepared(td, tool, args, context):
+    identity, wanted = scope(td, context), digest(tool, args)
+    with LOCK:
+        prune()
+        for row in PLANS.values():
+            if row['scope'] == identity and row['approved'] and wanted in row['digests'] and wanted not in row['used']:
+                if row.get('google_bindings', {}).get(wanted) != google_binding(td, tool, args): raise ValueError('ACCOUNT_CHANGED')
+                return True, row.get('google_prepared', {}).get(wanted)
+    return False, None
 
 
 def gate(td, tool, args, decision, context):
@@ -73,8 +157,16 @@ def gate(td, tool, args, decision, context):
     if digest(tool, args) not in digests:
         return {'action': 'block', 'message': '현재 쓰기가 전체 승인 계획에 없습니다.'}
     mail_previews = []
+    google_prepared, captured_bindings = {}, {}
+    from hermes_execution import google_workspace
     mail_tools = getattr(td, 'full_mail_tools', None)
     for row in plan:
+        if row['tool'] in google_workspace.TOOLS:
+            wanted = digest(row['tool'], row['arguments'])
+            binding = google_binding(td, row['tool'], row['arguments'])
+            google_prepared[wanted] = google_workspace.prepare_metadata(td, row['tool'], row['arguments'], context)
+            if binding != google_binding(td, row['tool'], row['arguments']): raise ValueError('ACCOUNT_CHANGED')
+            captured_bindings[wanted] = binding
         if mail_tools is not None and row['tool'] == 'gmail_direct' and mail_tools.handles(td, row['arguments']):
             preview = mail_tools.approval(td, row['arguments'], context)
             if preview['action'] != 'approve':
@@ -86,7 +178,9 @@ def gate(td, tool, args, decision, context):
         existing = PLANS.get(key)
         if existing:
             return {'action': 'block', 'message': '이 계획은 이미 승인을 요청했거나 실행했습니다. 결과를 확인하고 자동 재실행하지 않습니다.'}
-        PLANS[key] = {'scope': identity, 'digests': digests, 'used': set(), 'approved': False, 'at': time.monotonic()}
+        bindings = {digest(row['tool'], row['arguments']): google_binding(td, row['tool'], row['arguments']) for row in plan}
+        if any(bindings.get(k) != v for k, v in captured_bindings.items()): raise ValueError('ACCOUNT_CHANGED')
+        PLANS[key] = {'google_prepared': google_prepared, 'google_bindings': bindings, 'scope': identity, 'digests': digests, 'used': set(), 'approved': False, 'at': time.monotonic()}
     return {'action': 'approve', 'rule_key': key, 'message': '승인하면 이번 요청의 전체 계획을 한 번에 실행합니다:\n'+
             '\n'.join(f'{i}. {row["tool"]}: '+json.dumps(row['arguments'], ensure_ascii=False, sort_keys=True)
                       for i, row in enumerate(plan, 1)) + '\n' + '\n'.join(mail_previews)}
@@ -104,7 +198,7 @@ def consume(td, tool, args, context):
     identity, wanted = scope(td, context), digest(tool, args)
     with LOCK:
         for row in PLANS.values():
-            if row['scope'] == identity and row['approved'] and wanted in row['digests'] and wanted not in row['used']:
+            if row['scope'] == identity and row['approved'] and wanted in row['digests'] and wanted not in row['used'] and row.get('google_bindings', {}).get(wanted) == google_binding(td, tool, args):
                 row['used'].add(wanted)
                 return True
     return False

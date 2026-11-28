@@ -16,13 +16,13 @@ def allowed(project, source):
 
 def overview(project, profile):
     tasks = project.get('tasks', [])
-    if team.has_role(profile, 'doctor'):
+    if team.has_access(profile, 'doctor'):
         tasks = [t for t in tasks if t['profile'] == profile]
         if not tasks:
             return None
-    return {'project_id': project['id'], 'title': 'hejo·Hermes 시스템 진단' if team.has_role(profile, 'doctor') else project['title'],
+    return {'project_id': project['id'], 'title': 'hejo·Hermes 시스템 진단' if team.has_access(profile, 'doctor') else project['title'],
             'status': project['status'], 'updated_at': project.get('updated_at'),
-            'review_state': project.get('review_state') if not team.has_role(profile, 'doctor') else None,
+            'review_state': project.get('review_state') if not team.has_access(profile, 'doctor') else None,
             'remaining': [{'id': t['id'], 'profile': t['profile'], 'title': t['title'], 'status': t['status'],
                            'next_step': t.get('next_step', '')} for t in tasks if t['status'] not in {'completed', 'cancelled'}][-10:],
             'url': 'https://app.slack.com/archives/' + project['chat_id'] + '/p' + project['thread_id'].replace('.', '')}
@@ -67,7 +67,7 @@ def followup_candidates(store, source, request, *, now):
     """Only owner top-level backward references; never merge or transfer approval."""
     from hermes_router.project_requests import direct_request
     request = direct_request(request)
-    if source['thread_id'] != source['message_id'] or team.has_role(source['profile'], 'doctor'):
+    if source['thread_id'] != source['message_id'] or team.has_access(source['profile'], 'doctor'):
         return []
     if not re.search(r'(?:기존\s*일정|겹친\s*일정|그\s*(?:건|일정|내용|작업)|아까|방금|앞서|이어서)', request):
         return []

@@ -34,6 +34,9 @@ def event_key(source, message_id):
 
 async def capture(home, learning, *, event, gateway, **_):
     """Capture transport provenance, but never treat this pre-auth hook as admission."""
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     if getattr(event, 'internal', False) or getattr(event.source, 'is_bot', False):
         return
     source = event.source.to_dict()
@@ -88,7 +91,7 @@ def claim(store, key, task_id, turn, *, referral=None):
             raise ValueError('선행 단계가 아직 완료되지 않았다.')
         if any(a.get('task_id') == task_id for a in data.get('approvals', [])):
             raise ValueError('승인 이력이 있는 단계는 기존 담당자의 승인 절차로 이어간다.')
-        if team.has_role(task['profile'], 'doctor'):
+        if team.has_access(task['profile'], 'doctor'):
             raise ValueError(_owner_text('<<doctor_name>> 시스템 진단은 team_diagnosis_request 또는 실제 <<doctor_name>> 호출로 이어간다.'))
         if referral is not None:
             referral.consume(data, task, turn, 'dispatch')

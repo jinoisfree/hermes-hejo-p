@@ -93,19 +93,36 @@ def missing_merge(current, defaults):
     return result
 
 
-def compose_employee_config(root, home, path, *, defaults, packs, plugins):
+def compose_employee_config(root, home, path, *, defaults, packs, plugins, access=None):
     """Use the installed facility composer in the managed Python environment."""
     before = path.read_bytes() if path.exists() else b''
-    try: json.loads(before or b'{}'); python = sys.executable
-    except ValueError: python = str(runtime_python(home))
-    result = subprocess.run([str(python), '-B', '-c',
-        "import json,sys;sys.path.insert(0,sys.argv[1]);"
-        "from hermes_facility.config_assembly import assemble_config;"
-        "v=json.load(sys.stdin);sys.stdout.buffer.write(assemble_config("
-        "bytes.fromhex(v['before']),defaults=v['defaults'],packs=v['packs'],plugins=v['plugins']))",
-        str(Path(root) / 'plugins/team-kit/lib')],
-        input=json.dumps(dict(before=before.hex(),
-                             defaults=defaults, packs=packs, plugins=plugins)),
+    if access is not None:
+        python = str(runtime_python(home))
+    else:
+        try: json.loads(before or b'{}'); python = sys.executable
+        except ValueError: python = str(runtime_python(home))
+    library = root / 'plugins/team-kit/lib'
+    program = """
+import json
+from pathlib import Path
+import sys
+
+library, root, home = map(Path, sys.argv[1:])
+sys.path.insert(0, str(library))
+from hermes_facility.config_assembly import assemble_config
+
+request = json.load(sys.stdin)
+data = assemble_config(bytes.fromhex(request['before']), defaults=request['defaults'],
+                       packs=request['packs'], plugins=request['plugins'])
+if request['access'] is not None:
+    from hermes_facility import core_toolsets
+    builtins = core_toolsets.builtin_toolsets(home)
+    columns = core_toolsets.declarations(root / 'roles', library / 'hermes_packs', builtins)
+    data, _ = core_toolsets.assemble(data, access=request['access'], columns=columns, builtins=builtins)
+sys.stdout.buffer.write(data)
+"""
+    result = subprocess.run([str(python), '-B', '-c', program, str(library), str(root), str(home)],
+        input=json.dumps(dict(before=before.hex(), defaults=defaults, packs=packs, plugins=plugins, access=access)),
         capture_output=True, text=True, timeout=30,
         env={**os.environ, 'HERMES_HOME': str(home), 'HERMES_DISABLE_LAZY_INSTALLS': '1',
              'PYTHONDONTWRITEBYTECODE': '1'})
@@ -201,6 +218,9 @@ def code_payload(root, plugins):
         for path in sorted(source.rglob('*')):
             if path.is_symlink(): raise SetupError('배포 원본에 예상하지 못한 링크가 있습니다.')
             if path.is_file(): files['plugin-store/' + name + '/' + path.relative_to(source).as_posix()] = path.read_bytes()
+    for source in sorted((root / 'roles').glob('*/guide.yaml')):
+        if source.is_symlink() or source.parent.is_symlink(): raise SetupError('칸 선언에 예상하지 못한 링크가 있습니다.')
+        files[source.relative_to(root).as_posix()] = source.read_bytes()
     links = {}
     metadata = root / 'plugin-links.json'
     if metadata.exists():
@@ -444,8 +464,12 @@ def modern_main(root, argv=None):
     managed.update({name: {'link': target} for name, target in links.items()})
     if not args.update:
         profiles = {slug: 'default' if slug == default else slug for slug in selected}
+        responder = profiles.get(settings['default_responder'], 'default')
+        team_path = home / 'owner/team.yaml'
+        team = missing_merge(mapping(team_path, home), {'version': 1, 'agents': {
+            profiles[slug]: {'name': available[slug]['name'], 'access': available[slug]['access']} for slug in selected
+        }})
         router = {'enabled': True, 'claim_database_path': str(home / 'shared/common-router-claims.sqlite3'),
-                  # The default responder is the roster's responder role (owner/team.yaml), not a contract value.
                   'profiles': {slug: profile for slug, profile in profiles.items()}, 'aliases': {}}
         root_model = mapping(home / 'config.yaml', home).get('model')
         for slug in selected:
@@ -454,7 +478,7 @@ def modern_main(root, argv=None):
             if root_model: config['model'] = root_model
             config['agent']['disabled_toolsets'] = ['delegation']
             config['gateway'] = {'multiplex_profiles': True}
-            config['memory'] = {'user_profile_enabled': 'customers' not in available[slug]['roles']}
+            config['memory'] = {'user_profile_enabled': 'customers' not in available[slug]['access']}
             config['platforms']['slack'].update({'rich_blocks': True, 'strict_mention': True, 'thread_require_mention': True,
                 'common_router_thread_routes': {'enabled': True, 'database_path': router['claim_database_path'], 'profiles': list(profiles.values())}})
             config['plugins']['entries'].update({
@@ -462,24 +486,28 @@ def modern_main(root, argv=None):
                     'common_router_plugin': {'mode': 'live', 'contract': router}}},
                 'team-delegation': {'enabled': True, 'settings': {'packs': {'enabled': packs}}}})
             config_path = destination / 'config.yaml'
+            member = team['agents'][profiles[slug]]
+            if not isinstance(member, dict) or 'roles' in member:
+                raise SetupError('직원 명부에 옛 roles 키가 있습니다. 명부를 이관한 뒤 다시 설치하세요.')
             # The facility owns pack attachment and round-trip serialization.
             # Route defaults are merged as before without rewriting channel choices.
             # The facility composer keeps disabled plugins off silently; the installer tells the owner.
             report_disabled_plugins(mapping(config_path, home), plugins, slug)
             files[str(relative / 'config.yaml')] = compose_employee_config(
-                root, home, config_path, defaults=config, packs=packs, plugins=plugins)
+                root, home, config_path, defaults=config, packs=packs, plugins=plugins,
+                access=member['access'])
             for name in ('profile.yaml', 'SOUL.md', 'slack-manifest.json', 'README.md'):
                 if not (destination / name).exists(): files[str(relative / name)] = (root / 'agents' / slug / name).read_bytes()
             for plugin in plugins:
                 name = str(relative / 'plugins' / plugin)
                 links[name] = os.path.relpath(home / 'plugin-store' / plugin, (home / name).parent)
             user = relative / 'memories/USER.md'
-            if slug != default and 'customers' not in available[slug]['roles'] and not (home / user).exists():
+            if slug != default and 'customers' not in available[slug]['access'] and not (home / user).exists():
                 links[str(user)] = os.path.relpath(home / 'memories/USER.md', (home / user).parent)
+        files['owner/team.yaml'] = encoded(team)
         for name, value in {
-            'owner/team.yaml': {'version': 1, 'agents': {profiles[slug]: {'name': available[slug]['name'], 'roles': available[slug]['roles']} for slug in selected}},
             'owner/vault.yaml': {'version': 1, 'channels': {}, 'accounts': {}, 'notion': {}, 'obsidian': {}},
-            'owner/policy.yaml': {'version': 1, 'time_policy': {'rest_start': '11:00', 'quiet_until': '08:30', 'skill_report_start': '08:29'}, 'profile_packs': {profiles[slug]: packs for slug in selected}, 'schedule_bindings': [], 'rest_day_wrappers': {}},
+            'owner/policy.yaml': {'version': 1, 'routing': {'default_responder': responder}, 'time_policy': {'rest_start': '11:00', 'quiet_until': '08:30', 'skill_report_start': '08:29'}, 'profile_packs': {profiles[slug]: packs for slug in selected}, 'schedule_bindings': [], 'rest_day_wrappers': {}},
         }.items():
             path = home / name
             if name == 'owner/vault.yaml' and path.exists(): continue

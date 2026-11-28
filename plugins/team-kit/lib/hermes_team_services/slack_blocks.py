@@ -47,7 +47,7 @@ def _profile():
     return here.parents[2].name if len(here.parents) > 3 and here.parents[3].name == 'profiles' else ''
 
 
-SECTIONED = not team.has_role(_profile(), 'customers')
+SECTIONED = not team.has_access(_profile(), 'customers')
 MAX_BLOCKS = 48
 MAX_SECTIONS = 12
 MAX_CHARS = 11000

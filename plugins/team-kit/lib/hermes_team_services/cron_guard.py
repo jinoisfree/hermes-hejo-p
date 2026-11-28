@@ -73,7 +73,7 @@ def note(config):
                 f"deliver는 local 또는 hejo:{target}, 이름은 {cfg['prefix']}로 시작한다. "
                 f"enabled_toolsets는 {', '.join(cfg['toolsets'])}, 반복은 {cfg['min_interval']}분 이상, "
                 f"활성 예약은 {cfg['max_active']}개까지다. 예약·배경 실행에서 새 예약과 쓰기는 금지한다.")
-    if team.has_role(cfg['profile'], 'doctor'):
+    if team.has_access(cfg['profile'], 'doctor'):
         return (_owner_text("[<<doctor_name>> 예약] 소유자 Slack 대화에서만 cronjob_manage로 jc- 예약을 만든다. 활성 10개, 간격 60분 이상. "
                 f"deliver는 local·slack:{REPORTS}·slack:{DOCTOR_DM}, enabled_toolsets는 web·session_search만. "
                 "예약 안 terminal·execute_code·쓰기는 거부한다. watchers는 script에 watch-rss.py, watch-github.py, "
@@ -131,13 +131,13 @@ def _check_schedule(schedule, minimum):
 
 
 def _check_fields(args, cfg, *, creating):
-    if team.has_role(cfg['profile'], 'doctor'):
+    if team.has_access(cfg['profile'], 'doctor'):
         if args.get('interpreter') not in (None, ''):
             return _owner_text('<<doctor_name>> 예약은 인터프리터를 바꾸지 못한다.')
         if args.get('script') not in (None, '', 'watch-rss.py', 'watch-github.py', 'watch-http-json.py'):
             return _owner_text('<<doctor_name>>은 고정된 watch-rss.py/watch-github.py/watch-http-json.py 래퍼만 쓴다.')
     for key in FORBIDDEN:
-        if key == 'script' and team.has_role(cfg['profile'], 'doctor'):
+        if key == 'script' and team.has_access(cfg['profile'], 'doctor'):
             continue
         if args.get(key) not in (None, "", False, []):
             return f"{key} 인자는 쓸 수 없다. 읽기 도구만 쓰는 정기 조사·보고만 예약한다."
@@ -213,14 +213,14 @@ def check(config, home, args, *, kind, profile, platform):
                 refs = [refs]
             if any(r not in known and r != "self" for r in refs):
                 return "context_from은 이 도구로 만든 예약의 ID만 쓸 수 있다."
-            if team.has_role(cfg['profile'], 'doctor'):
+            if team.has_access(cfg['profile'], 'doctor'):
                 merged = dict(target, **args)
                 # Stored schedules are parsed dictionaries, while the tool takes a string.
                 if 'schedule' not in args:
                     merged.pop('schedule', None)
                 return _check_fields(merged, cfg, creating=False)
             return _check_fields(args, cfg, creating=False)
-        if team.has_role(cfg['profile'], 'doctor') and action in {'run', 'resume'}:
+        if team.has_access(cfg['profile'], 'doctor') and action in {'run', 'resume'}:
             existing = dict(target)
             existing.pop('schedule', None)
             return _check_fields(existing, cfg, creating=False)

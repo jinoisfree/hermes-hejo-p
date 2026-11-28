@@ -88,17 +88,36 @@ def execute(service, account, args):
             'note': 'Reply candidates in Gmail threads only. Separate-subject replies, aliases and business completion need owner review. No mail was changed or sent.'}
 
 
-if __name__ == '__main__':
+def main():
     try:
         request = json.load(sys.stdin)
         interval(request['args'])
+        if request.get('profile'):
+            from hermes_facility import team_registry as registry, google_connection as google
+            from hermes_facility.google_connection_sdk import BoundAPI
+            root = registry.root_home()
+            profile = request['profile']
+            if registry.profile_of_home(__import__('os').environ.get('HERMES_HOME')) != profile: raise ValueError('WRONG_OWNER')
+            google.require_job_binding(root, profile, request.get('binding_id'))
+            account = google.resolve(root, profile)['account']['email']
+            if account.casefold() != request['account'].casefold(): raise ValueError('WRONG_OWNER')
+            service = BoundAPI(root, profile, request['binding_id'], 'gmail', 'v1')
+            print(json.dumps(execute(service, account, request['args']), ensure_ascii=False))
+            return 0
         root = Path(request['root']); sys.path.insert(0, str(root / 'hermes-agent'))
         script = root / 'hermes-agent/skills/productivity/google-workspace/scripts/google_api.py'
         spec = importlib.util.spec_from_file_location('waiting_gmail_api', script)
         api = importlib.util.module_from_spec(spec); spec.loader.exec_module(api)
         token_home=Path(request.get('token_home') or root)
-        if token_home not in {root,team.home_of_role('personal', root)}:raise ValueError('invalid_token_home')
+        if token_home not in {root,team.home_of_access('personal', root)}:raise ValueError('invalid_token_home')
         api.HERMES_HOME = root; api.TOKEN_PATH = token_home / 'google_token.json'; api.CLIENT_SECRET_PATH = root / 'google_client_secret.json'
         print(json.dumps(execute(api.build_service('gmail', 'v1'), request['account'], request['args']), ensure_ascii=False))
     except Exception as exc:
         print(json.dumps({'ok': False, 'error': str(exc) if type(exc) is ValueError else type(exc).__name__}))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    raise SystemExit(main())

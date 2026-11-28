@@ -69,7 +69,7 @@ def prepare(home, body, *, writer=None):
     Delivery remains available during provider failure; log only the exception type,
     never source report or credentials. No persistent cache of private report text.
     """
-    if not team.home_has_role(home, 'doctor') or body.get("blocks") or body.get("attachments"):
+    if not team.home_has_access(home, 'doctor') or body.get("blocks") or body.get("attachments"):
         return body
     text = body.get("text")
     if not isinstance(text, str) or not text.strip():

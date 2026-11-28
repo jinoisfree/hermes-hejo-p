@@ -288,7 +288,7 @@ def context(home, learning, *, session_id, turn_id="", sender_id="", user_messag
     # Explicit selection of another model opts this turn out of the fixed A/B route.
     if model and model.removesuffix("[1m]") not in {WORK_MODEL, BACKGROUND_MODEL, "opus", "sonnet"}:
         return ""
-    if not learning.extension("memory_live")._pre_owner(home, learning, session_id, sender_id, user_message):
+    if not learning.extension("memory_live")._pre_owner(home, learning, session_id, sender_id, user_message, turn_id=turn_id):
         return ""
     request = learning.extension('request_source').text(home, learning, user_message)
     from gateway.session_context import get_session_env
@@ -318,10 +318,10 @@ def context(home, learning, *, session_id, turn_id="", sender_id="", user_messag
     # pre_llm_call runs before the host persists this turn's user row, so state.db still
     # holds the previous turn here. Scope by the authenticated transport; authorized()
     # verifies the persisted owner request before any work tool runs.
-    if team.home_has_role(home, 'work') or learning.extension("project_work").in_project(home, learning, session_id):
+    if team.home_has_access(home, 'work') or learning.extension("project_work").in_project(home, learning, session_id):
         from gateway.session_context import get_session_env
         project_source = {"chat_id": get_session_env("HERMES_SESSION_CHAT_ID", ""), "thread_id": get_session_env("HERMES_SESSION_THREAD_ID", "")}
-    previous = pending(home, sender_id, project_source=project_source, include_offers=team.home_has_role(home, 'work'))
+    previous = pending(home, sender_id, project_source=project_source, include_offers=team.home_has_access(home, 'work'))
     note = ("[현재 작업 역할과 복구]\n대화 해석·학습·최종 검토는 A, 실행은 B가 맡으며 같은 대화와 기존 실행 승인 경계를 쓴다. "
             "일반 업무 도구를 쓰기 전 team_work(start)에 현재 사용자 원문, 목표, 범위, 단계, 완료 기준, 사용할 도구와 난도를 기록한다. "
             "A는 필요한 사실·스킬과 기존 작업을 먼저 확인한다. B는 단계 결과를 checkpoint로 남기고, 완료 또는 막힘을 review로 A에 넘긴다. "
@@ -332,7 +332,7 @@ def context(home, learning, *, session_id, turn_id="", sender_id="", user_messag
     if settings(home, learning).get("simple_requests", True):
         note += " 단순한 일정·할 일 조회는 B medium으로 바로 처리할 수 있다."
     note += DIRECT_NOTE
-    if team.home_has_role(home, 'work'):
+    if team.home_has_access(home, 'work'):
         note += "\n" + CANDIDATES.NOTE
     return note + ("\n미완료 작업: " + json.dumps(previous, ensure_ascii=False) if previous else "")
 
@@ -557,7 +557,7 @@ def _start(home, args, src, turn, learning):
     if difficulty == "simple" and (len(plan) != 1 or not set(tools) <= READS):
         difficulty = "normal"
     candidate_case = args.get("candidate_case_id")
-    if (candidate_case or args.get("selection")) and not team.home_has_role(home, 'work'):
+    if (candidate_case or args.get("selection")) and not team.home_has_access(home, 'work'):
         raise ValueError(f"Numbered candidate execution is enabled only for {team.first_with('work')}.")
     if bool(candidate_case) != bool(args.get("selection")):
         raise ValueError("start requires candidate_case_id and selection together.")
@@ -658,7 +658,7 @@ def role_error(turn, work, action):
 def halt_response(home, *, response_text="", session_id="", turn_id="", **_):
     """Translate only the core's exact team_work halt template for a verified office turn."""
     turn = binding(home, turn_id)
-    if not team.home_has_role(home, 'work') or not turn or turn['session_id'] != session_id:
+    if not team.home_has_access(home, 'work') or not turn or turn['session_id'] != session_id:
         return None
     pattern = (r"I stopped retrying because I kept running team_work ([1-9][0-9]*) "
                r"times without making progress\. The last result above shows what "
@@ -684,7 +684,7 @@ def handle(home, args, *, learning, session_id="", turn_id="", **_):
         action = args.get("action")
         project_scope = learning.extension("project_work").in_project(home, learning, session_id)
         if action == "list":
-            work_profile = team.home_has_role(home, 'work')
+            work_profile = team.home_has_access(home, 'work')
             return json.dumps({"ok":True, "pending":pending(home, src["user_id"], limit=20,
                 project_source=src if project_scope or work_profile else None, include_offers=work_profile)}, ensure_ascii=False)
         if action == "metrics":
@@ -706,7 +706,7 @@ def handle(home, args, *, learning, session_id="", turn_id="", **_):
                     "Selected candidates: refresh only the next target once, then write/verify/checkpoint. Otherwise refresh referenced originals before resume. Past approvals do not transfer."}, ensure_ascii=False)
             resolved = None
             if action in {"offer", "item_checkpoint"}:
-                if not team.home_has_role(home, 'work') or turn["case_id"] != case_id or turn["last_role"] != "execute":
+                if not team.home_has_access(home, 'work') or turn["case_id"] != case_id or turn["last_role"] != "execute":
                     raise ValueError(f"Only {team.first_with('work')}'s current executor records numbered candidates.")
                 if action == "offer":
                     CANDIDATES.offer(work, args)
@@ -894,8 +894,8 @@ def request(home, learning, payload, *, turn_id="", **_):
                        "skill_view·read_file·team_work를 부르지 않고 추가 도구 호출 없이 답한다. "
                        "위치를 추측하지 않고 블록의 판정별 안내를 따른다. "
                        "단축어의 정확한 이름은 '위치 보내기'다. 과거 대화의 다른 이름을 쓰지 않는다.")
-        label = _owner_text("<<work_name>>") if team.home_has_role(home, 'work') else _owner_text("<<personal_name>>")
-        if team.home_has_role(home, 'work'):
+        label = _owner_text("<<work_name>>") if team.home_has_access(home, 'work') else _owner_text("<<personal_name>>")
+        if team.home_has_access(home, 'work'):
             message += "\n" + CANDIDATES.NOTE
             if turn.get("case_id"):
                 state = read(home, turn["case_id"], turn["owner"])

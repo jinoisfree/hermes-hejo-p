@@ -2,7 +2,7 @@
 from pathlib import Path
 import re, json, subprocess, importlib.util, sys
 from hermes_facility import team_registry as team, owner_vault as vault
-HOME = team.home_of_role('work', Path.home()/'.hermes')
+HOME = team.home_of_access('work', Path.home()/'.hermes')
 DATABASE = vault.text('notion.work_db', '(owner-vault-notion-work-db-unset)').replace('-', '')
 DUE = '다음 마감'
 

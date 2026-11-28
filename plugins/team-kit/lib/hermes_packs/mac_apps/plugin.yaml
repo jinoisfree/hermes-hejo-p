@@ -1,0 +1,4 @@
+name: mac-apps
+version: 1.0.0
+description: Host-scoped native tools.
+provides_tools: [mac_app, google_contacts_workspace]

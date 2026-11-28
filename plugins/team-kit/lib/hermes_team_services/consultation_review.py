@@ -93,7 +93,7 @@ def naver(home, start, end):
         records = db.execute('SELECT status,auto,body,reason FROM events WHERE role=? AND at>=? AND at<? ORDER BY id LIMIT 20001', ('user', start, end)).fetchall()
         for status, auto, body, reason in records[:20000]:
             total += 1
-            statuses[status if status in {'queued', 'new', 'pending', 'processing', 'owner', 'sent', 'failed', 'unknown', 'sending', 'skipped', 'superseded', 'cancelled'} else 'other'] += 1
+            statuses[status if status in {'queued', 'new', 'pending', 'processing', 'owner', 'sent', 'failed', 'unknown', 'sending', 'skipped', 'superseded', 'cancelled', 'resolved'} else 'other'] += 1
             if status == 'sent':
                 if auto: auto_sent += 1
                 else: manual_sent += 1

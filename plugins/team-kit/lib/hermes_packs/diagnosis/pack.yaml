@@ -3,7 +3,7 @@ id: diagnosis
 entrypoint: hermes_packs.diagnosis
 requires:
   packs: []
-  services: [role_roster, owner_vault, session_authority, host_bridge]
+  services: [role_roster, owner_vault, session_authority, source_adapters]
 safety:
   tools: read_only
   scope: existing_doctor_and_authorized_requesters
@@ -23,3 +23,20 @@ compatibility:
   hosts: [team-delegation, team-kit]
   registration: host
   entrypoints: [diagnosis_check.py, diagnosis_requests.py]
+tools:
+  - team_diagnosis_request
+  - diagnosis_health_read
+  - diagnosis_slack_read
+  - diagnosis_logs_read
+  - diagnosis_state_read
+  - diagnosis_runs_read
+  - diagnosis_code_read
+  - diagnosis_history_read
+  - diagnosis_case_read
+  - diagnosis_records_read
+  - diagnosis_deployment_read
+  - diagnosis_recurrence_read
+  - diagnosis_log_patterns_read
+  - diagnosis_prompt_overhead_read
+  - diagnosis_skill_review_read
+  - diagnosis_shell_read

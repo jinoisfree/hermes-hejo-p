@@ -95,7 +95,7 @@ def selected(td):
     if note_source() is not None: return note_source() == 'obsidian'
     context=getattr(td,'_PLUGIN_CONTEXT',None)
     cfg=context.get_config('obsidian_notes',{}) if context else {}
-    return cfg.get('enabled') is True and team.has_role(td.personal_roles.profile(td), 'work')
+    return cfg.get('enabled') is True and team.has_access(td.personal_roles.profile(td), 'work')
 
 def handles(identifier):return disk.is_id(identifier)
 

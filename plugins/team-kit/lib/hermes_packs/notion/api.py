@@ -222,7 +222,7 @@ def work_scope_guard(args):
 
 def work_block_scope(home,args,opener):
     """A raw block ID has no publication scope. Prove membership from a known shared page first."""
-    if not team.home_has_role(home, 'work'):return
+    if not team.home_has_access(home, 'work'):return
     block_id = (args.get('params') or {}).get('block_id') if args.get('action')=='api' else args.get('block_id') if args.get('action')=='children' else None
     if not block_id:return
     pages=_WORK_POLICY.shared_pages(args.get('common_id')) if _WORK_POLICY else []
@@ -996,7 +996,7 @@ def note(config: Any) -> str:
 SCHEMA = {
     "name": "notion",
     "description": (
-        "Read/write Notion. batch(title, operations): multiple changes in one call; rollback(key?) restores this conversation's latest change: immediate within 30 minutes, confirmed key within 24 hours. Preserve text and attachments, including original text below the last line with 5+ ━. replace_all=true requires an explicit full rewrite request. Pass page.last_edited as seen_last_edited for plaintext edits of nonempty text. update text accepts {append: text} or {replace: {find: text, with: text}}. Check report, verification and content_loss. Read reachable pages/databases; Writes follow shared app policy; prepare undo first. Reads: databases, search(query), schema(database_id), query(database_id, filter?, sorts?, page_size<=50, cursor?), page(page_id; bounded body summary), children(block_id, cursor?, page_size?; direct children with has_more/next_cursor), users. DB rows use query, not children. Writes: create(database_id+properties or parent_page_id+title; paragraphs?), update(page_id+properties), append(page_id+paragraphs, after? top-level block id), edit(page_id+blocks, max20 text/checked/color changes), trash(page_id). IDs accept Notion links. paragraphs documents rich text, images/files(max10), nesting and spans. Use heading_2/heading_3 for text size. Properties: text, number, option name(s), YYYY-MM-DD or {start,end}, boolean, people names."),
+        "Notion. batch(title, operations) groups writes; rollback(key?) undoes this chat's latest change within 30 min, or with key and confirmation within 24 h. Keep text/attachments, including text below the last line with 5+ ━. replace_all=true needs an explicit full rewrite request. For nonempty plaintext edits, pass page.last_edited as seen_last_edited. update text: {append: text} or {replace: {find: text, with: text}}. Check report/verification/content_loss. Read reachable pages/DBs. Writes follow shared app policy; prepare undo first. Read: databases, search(query), schema(database_id), query(database_id, filter?, sorts?, page_size<=50, cursor?), page(page_id; bounded summary), children(block_id, cursor?, page_size?; direct children, has_more/next_cursor), users. DB rows use query. Writes: create(database_id+properties or parent_page_id+title; paragraphs?), update(page_id+properties), append(page_id+paragraphs, after? top-level block ID), edit(page_id+blocks, ≤20 text/checked/color), trash(page_id). IDs accept Notion links. paragraphs: rich text, images/files(max10), nesting/spans; heading_2/heading_3 for size. Properties: text, number, option name(s), YYYY-MM-DD or {start,end}, boolean, people names."),
     "parameters": {"type": "object", "properties": {
         "action": {"type": "string", "enum": sorted(READ | WRITE)},
         "block_id": {"type":"string", "description":"children: page/block ID. Follow has_more and next_cursor to list child pages/blocks."},

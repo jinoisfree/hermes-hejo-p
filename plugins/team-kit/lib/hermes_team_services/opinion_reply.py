@@ -8,6 +8,9 @@ this hook, registered last, covers every other thread.
 
 
 async def dispatch(home, event=None, **_):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     source = getattr(event, 'source', None)
     if str(getattr(getattr(source, 'platform', None), 'value', '')) != 'slack':
         return None

@@ -17,7 +17,7 @@ from pathlib import Path
 TOOLS = frozenset({"read_file", "search_files", "terminal", "execute_code"})
 MESSAGE = "비밀 파일은 직접 읽지 않는다. 그 파일을 쓰는 전용 도구를 쓴다. 다시 시도해도 같다."
 BLOCK = {"action": "block", "message": MESSAGE}
-BASENAMES = ("google_token.json", "*client_secret*.json", "auth.json", "auth.lock",
+BASENAMES = ("google_token.json", "google-token.json", ".google-token.json-*", "*client_secret*.json", "auth.json", "auth.lock",
              ".anthropic_oauth.json", ".env", ".env.*", ".envrc", ".netrc",
              "id_rsa*", "id_ed25519*", "*.pem", "*.p12")
 HOME_PATHS = (".ssh", ".aws", ".gnupg", ".codex", ".claude/.credentials.json", "Library/Keychains")
@@ -104,6 +104,15 @@ def guard(home, *, tool_name="", args=None, configured=None, cwd=None):
     if tool_name not in TOOLS:
         return None
     try:
+        if tool_name in {'terminal', 'execute_code'}:
+            text = (args or {}).get('command' if tool_name == 'terminal' else 'code', '')
+            if isinstance(text, str) and re.search(r'(?:google_api|gws_bridge|google_workspace)\.py|hermes-personal-google-auth', text):
+                from hermes_facility import team_registry as team, google_connection as employee_google
+                profile = team.profile_of_home(home)
+                root = Path(home).parent.parent if Path(home).parent.name == 'profiles' else Path(home)
+                if profile and employee_google.lookup(root, profile) is not None:
+                    record(home, tool_name, 'legacy-google-entry', 'employee-google-binding')
+                    return dict(BLOCK)
         if isinstance(configured, dict) and configured.get("enabled", True) is False:
             return None
         match = inspect(tool_name, args if isinstance(args, dict) else {}, cwd)

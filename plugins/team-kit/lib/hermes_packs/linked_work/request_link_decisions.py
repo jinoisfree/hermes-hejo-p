@@ -12,7 +12,7 @@ from hermes_facility import team_registry as team
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--home',type=Path,default=team.home_of_role('work', Path.home()/'.hermes'))
+    p.add_argument('--home',type=Path,default=team.home_of_access('work', Path.home()/'.hermes'))
     p.add_argument('--database',type=Path,default=Path.home()/'.hermes/shared/common-work-links.sqlite3')
     mode=p.add_mutually_exclusive_group()
     mode.add_argument('--dry-run',action='store_true')

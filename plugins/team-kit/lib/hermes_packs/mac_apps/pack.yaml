@@ -1,34 +1,6 @@
-{
-  "schema_version": 1,
-  "id": "mac-apps",
-  "entrypoint": "hermes_packs.mac_apps",
-  "requires": {
-    "packs": [],
-    "services": [
-      "role_roster",
-      "owner_vault",
-      "account_scope",
-      "tool_approval"
-    ],
-    "optional_accounts": []
-  },
-  "safety": {
-    "read": "immediate",
-    "reversible_write": "journal_then_report",
-    "delete": "approval",
-    "external_action": "approval",
-    "background_write": "deny"
-  },
-  "platforms": {
-    "only": [
-      "darwin"
-    ]
-  },
-  "settings": {},
-  "compatibility": {
-    "hosts": [
-      "team-kit"
-    ],
-    "registration": "host"
-  }
-}
+{schema_version: 1, id: mac-apps, entrypoint: hermes_packs.mac_apps, requires: {packs: [],
+services: [role_roster, owner_vault, account_scope, tool_approval], optional_accounts: []},
+safety: {read: immediate, reversible_write: journal_then_report, delete: approval,
+external_action: approval, background_write: deny, workspace_commands: host_typed_approval_and_binding},
+platforms: {only: [darwin]}, settings: {}, compatibility: {hosts: [team-kit], registration: host},
+tools: [mac_app, google_contacts_workspace]}

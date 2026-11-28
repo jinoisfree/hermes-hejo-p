@@ -70,7 +70,7 @@ def append(record):
 
 def request_record(r):
     session_id, evidence = '', ''
-    path = team.home_of_role('doctor', ROOT) / 'state.db'
+    path = team.home_of_access('doctor', ROOT) / 'state.db'
     if path.exists() and not path.is_symlink():
         with sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=2) as db:
             db.execute('PRAGMA query_only=ON')
@@ -78,7 +78,7 @@ def request_record(r):
             if row:
                 session_id = row[0]
                 evidence = '\n'.join(str(x[0] or '') for x in db.execute("SELECT content FROM messages WHERE session_id=? AND role='tool' AND tool_name IN ('diagnosis_case_read','diagnosis_slack_read') LIMIT 4",(session_id,)))[:20000]
-    append(build(identifier=r['id'], source='program_request' if r.get('source')=='program' else 'black_cow_request' if team.has_role(r.get('requester_profile',team.first_with('customers')),'customers') else 'staff_request', answer=r.get('answer',''), session_id=session_id,
+    append(build(identifier=r['id'], source='program_request' if r.get('source')=='program' else 'black_cow_request' if team.has_access(r.get('requester_profile',team.first_with('customers')),'customers') else 'staff_request', answer=r.get('answer',''), session_id=session_id,
                  subject_profile=r.get('requester_profile',team.first_with('customers')), evidence=evidence, coaching=r.get('coaching',''), **{k:r.get(k,'') for k in ('channel','thread_ts','message_ts','category','expected','actual')}))
 
 

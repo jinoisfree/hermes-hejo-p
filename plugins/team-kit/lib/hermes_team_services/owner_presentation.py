@@ -91,8 +91,8 @@ _확인: 10/20 08:40 공문 원문 대조_
 
 def for_profile(home):
     name = Path(home).name
-    parts = [common(name), REPORT_NOTE] + ([DOCTOR_NOTE] if team.has_role(name, 'doctor') else [])
-    if team.has_role(name, 'work'):
+    parts = [common(name), REPORT_NOTE] + ([DOCTOR_NOTE] if team.has_access(name, 'doctor') else [])
+    if team.has_access(name, 'work'):
         import importlib.util
         spec = importlib.util.spec_from_file_location('team_kit_task_capture', Path(__file__).with_name('task_capture.py'))
         capture = importlib.util.module_from_spec(spec)

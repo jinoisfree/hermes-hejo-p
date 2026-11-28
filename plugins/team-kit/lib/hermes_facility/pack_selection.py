@@ -64,3 +64,22 @@ def scoped_context(context):
     if not isinstance(config, dict) or not isinstance(config.get('enabled'), list):
         raise ValueError('invalid pack selection')
     return PackContext(context, config['enabled'])
+
+
+def generate_catalog():
+    """Generate the catalog from all pack declarations."""
+    from ruamel.yaml import YAML
+
+    directory = Path(__file__).resolve().parents[1] / 'hermes_packs'
+    yaml = YAML(typ='safe')
+    packs = {}
+    for source in sorted(directory.glob('*/pack.yaml')):
+        row = yaml.load(source.read_text(encoding='utf-8'))
+        pack_id = row.get('id') if isinstance(row, dict) else None
+        if not isinstance(pack_id, str) or not pack_id or pack_id in packs:
+            raise ValueError('invalid or duplicate pack id')
+        tools = row.get('tools')
+        if not isinstance(tools, list) or any(not isinstance(name, str) for name in tools):
+            raise ValueError('invalid pack tool declaration')
+        packs[pack_id] = row
+    return json.dumps({'version': 1, 'packs': packs}, indent=2, ensure_ascii=False) + '\n'

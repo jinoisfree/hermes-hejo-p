@@ -248,7 +248,6 @@ def _governance_services():
         _validate_bundle=_validate_bundle,
         _web_cache_root=_web_cache_root,
         _web_read_in_request=_web_read_in_request,
-        _wiki_direct_llm_request=_wiki_direct_llm_request,
         _write_gate_memory=_write_gate_memory,
         artifact_tools=artifact_tools,
         deadline_time=deadline_time,
@@ -544,11 +543,6 @@ def _lead_browse_context() -> str:
 _WIKI_NO_WEB_POLICY = contracts.build__WIKI_NO_WEB_POLICY()
 
 
-def _wiki_direct_llm_request(request: dict[str, Any]) -> dict[str, Any] | None:
-    return governance_pack._wiki_direct_llm_request(_governance_services(), request)
-
-
-
 _LEAD_PAGE_CRAFT = contracts.build__LEAD_PAGE_CRAFT()
 
 
@@ -585,7 +579,7 @@ def _tiered_personal_request(request, **context):
     routed = _personal_direct_llm_request(request, **context)
     payload = routed['request'] if routed else request
     home = Path(get_hermes_home())
-    if not team.home_has_role(home, 'work', 'personal'):
+    if not team.home_has_access(home, 'work', 'personal'):
         return routed
     try:
         if _TOOL_TIERS_MODULE is None:
@@ -683,7 +677,8 @@ def _secretary_cron_back(profile, tool_name):
 
 
 def _tool_execution_guard(tool_name: str, args: dict[str, Any], next_call, **context: Any) -> Any:
-    return governance_pack._tool_execution_guard(_governance_services(), tool_name, args, next_call, **context)
+    with governance_pack.bound_hook_ids(context.get('session_id', ''), context.get('turn_id', ''), context.get('tool_call_id', '')):
+        return governance_pack._tool_execution_guard(_governance_services(), tool_name, args, next_call, **context)
 
 
 
@@ -2451,7 +2446,7 @@ def register(ctx) -> None:
     declared_hooks = declared_capability("provides_hooks")
     declared_middleware = declared_capability("provides_middleware")
 
-    if team.has_role(str(getattr(ctx, "profile_name", "") or "").strip(), 'doctor'):
+    if team.has_access(str(getattr(ctx, "profile_name", "") or "").strip(), 'doctor'):
         ctx.register_system_prompt_section(
             f"team-delegation.{team.first_with('doctor')}-final-voice",
             DOCTOR_FINAL_VOICE_CONTRACT,
@@ -2461,9 +2456,22 @@ def register(ctx) -> None:
 
     def register_tool(**kwargs: Any) -> Any:
         name=kwargs.get('name','')
-        if ctx.get_config('gmail',{}).get('enabled') is False and (
-                name in {'gmail_direct','google_reauth'} or name.startswith(('google_calendar_','calendar_direct_'))):
-            return None
+        if name in {'gmail_direct','google_reauth'} or name.startswith(('google_calendar_','calendar_direct_')):
+            from hermes_facility import google_connection as employee_google
+            profile = str(getattr(ctx, 'profile_name', '') or '').strip()
+            original_check = kwargs.get('check_fn')
+            def google_check():
+                if not employee_google.tool_available(team.root_home(), profile, name,
+                        legacy_enabled=ctx.get_config('gmail',{}).get('enabled') is not False): return False
+                return original_check() if original_check else True
+            # Register once; availability follows the live owner binding, so an
+            # OAuth completion does not require a second gateway restart.
+            try:
+                from tools.registry import no_cache_check_fn
+                google_check = no_cache_check_fn(google_check)
+            except ImportError:
+                pass
+            kwargs['check_fn'] = google_check
         if kwargs.get('name') == 'gmail_direct':
             kwargs['schema'] = full_mail_tools.profile_schema(sys.modules[__name__], kwargs['schema'],
                                                             str(getattr(ctx, 'profile_name', '') or ''))
@@ -2480,17 +2488,18 @@ def register(ctx) -> None:
         if personal_roles.enabled(sys.modules[__name__]) and app_grant is not True:
             profile_name = str(getattr(ctx, 'profile_name', '') or '')
             name = kwargs.get('name')
-            allowed = personal_roles.READS | ((personal_scopes.SCOPED_TOOLS | personal_roles.SECRETARY_FILES | personal_roles.SECRETARY_BROWSER) - {'notion'}
+            from hermes_execution.google_workspace import TOOLS as GOOGLE_TOOLS
+            allowed = set(GOOGLE_TOOLS) | personal_roles.READS | ((personal_scopes.SCOPED_TOOLS | personal_roles.SECRETARY_FILES | personal_roles.SECRETARY_BROWSER) - {'notion'}
                 if personal_scopes.config(sys.modules[__name__]) is not None else frozenset())
             if personal_scopes.config(sys.modules[__name__]) is not None:allowed -= {'notion'}
-            if team.has_role(profile_name, 'personal') and media_save.config(sys.modules[__name__]).get('enabled') is True:
+            if team.has_access(profile_name, 'personal') and media_save.config(sys.modules[__name__]).get('enabled') is True:
                 allowed |= {'media_save'}
-            if team.has_role(profile_name, 'personal') and name not in allowed:
+            if team.has_access(profile_name, 'personal') and name not in allowed:
                 return None
-            if team.has_role(profile_name, 'work') and name not in (
+            if team.has_access(profile_name, 'work') and name not in (
                     personal_roles.PERSONAL_READS | personal_roles.PERSONAL_WRITES | personal_roles.WORK_TOOLS):
                 return None
-            if team.has_role(profile_name, 'work') and name == 'messages_direct_lookup':
+            if team.has_access(profile_name, 'work') and name == 'messages_direct_lookup':
                 return None
             original = kwargs['handler']
             def guarded(args, _name=name, _handler=original, **context):
@@ -2498,7 +2507,7 @@ def register(ctx) -> None:
                     return _error(problem)
                 return _handler(args, **context)
             kwargs['handler'] = guarded
-            if team.has_role(profile_name, 'personal') and name == 'gmail_direct':
+            if team.has_access(profile_name, 'personal') and name == 'gmail_direct':
                 request = personal_roles.readonly_request(sys.modules[__name__], {'tools': [kwargs['schema']]})
                 kwargs['schema'] = request['request']['tools'][0]
         return ctx.register_tool(**kwargs)
@@ -2513,9 +2522,12 @@ def register(ctx) -> None:
             return None
         return ctx.register_middleware(name, handler)
 
+    from hermes_execution import google_workspace
+    google_workspace.register(sys.modules[__name__], ctx, register_tool)
+
     from hermes_packs.diagnosis import diagnosis
     diagnosis.register(register_tool)
-    if (team.has_role(str(getattr(ctx, 'profile_name', '') or ''), 'personal')
+    if (team.has_access(str(getattr(ctx, 'profile_name', '') or ''), 'personal')
             and ctx.get_config('personal_report', {}).get('enabled') is True):
         try:
             from . import personal_report
@@ -2524,7 +2536,7 @@ def register(ctx) -> None:
         register_tool(name='personal_report', toolset='team-delegation', schema=personal_report.SCHEMA,
                       handler=lambda args, **kw: personal_report.handle(sys.modules[__name__], args))
 
-    if (team.has_role(str(getattr(ctx, 'profile_name', '') or ''), 'personal')
+    if (team.has_access(str(getattr(ctx, 'profile_name', '') or ''), 'personal')
             and media_save.config(sys.modules[__name__]).get('enabled') is True):
         register_tool(name='media_save', toolset='team-delegation', schema=media_save.SCHEMA,
                       handler=lambda args, **kw: media_save.handle(sys.modules[__name__], args), emoji='💾')
@@ -2569,7 +2581,7 @@ def register(ctx) -> None:
     from hermes_facility.app_registry import tool_granted
     from hermes_constants import get_hermes_home
     contacts_grant = tool_granted(get_hermes_home(), 'contacts_direct_lookup')
-    if contacts_grant is True or (contacts_grant is None and team.has_role(str(getattr(ctx, 'profile_name', '') or ''), 'work')):
+    if contacts_grant is True or (contacts_grant is None and team.has_access(str(getattr(ctx, 'profile_name', '') or ''), 'work')):
         register_tool(name='contacts_direct_lookup' , toolset='team-delegation',
                       schema=CONTACTS_DIRECT_LOOKUP_SCHEMA, handler=_contacts_direct_lookup, emoji='📇')
         register_tool(name='contacts_direct_mutation', toolset='team-delegation',
@@ -2690,7 +2702,7 @@ def register(ctx) -> None:
         emoji="➖",
     )
     # The default profile (위키담당) answers Wiki questions; other profiles never see the tool.
-    if team.has_role(str(getattr(ctx, "profile_name", "") or "default").strip(), "wiki"):
+    if team.has_access(str(getattr(ctx, "profile_name", "") or "default").strip(), "wiki"):
         register_tool(
             name="wiki_direct",
             toolset="team-delegation",
@@ -2699,7 +2711,7 @@ def register(ctx) -> None:
             description=_owner_text("One-call read-only <<owner_label_title>>1 Wiki meta, knowledge, or inventory lookup for <<default_name>>."),
             emoji="📚",
         )
-    if team.has_role(str(getattr(ctx, "profile_name", "") or "").strip(), 'personal'):
+    if team.has_access(str(getattr(ctx, "profile_name", "") or "").strip(), 'personal'):
         register_tool(
             name="limit_report", toolset="team-delegation", schema=limit_report.SCHEMA,
             handler=_limit_report, description=_owner_text("<<doctor_name>> 새벽 처리 대기열에 못한 일 다섯 항목을 한 번 기록한다. Slack 보고는 보내지 않는다."),
@@ -2712,14 +2724,14 @@ def register(ctx) -> None:
                 description="Generate one small standalone artifact; real development belongs in Paseo.",
                 emoji="🧩",
             )
-    if team.has_role(str(getattr(ctx, "profile_name", "") or "").strip(), 'personal', 'doctor'):
+    if team.has_access(str(getattr(ctx, "profile_name", "") or "").strip(), 'personal', 'doctor'):
         register_tool(
             name="paseo", toolset="team-delegation", schema=paseo_tools.SCHEMA,
             handler=_paseo, description="Operate local Paseo conversations as instructed by the user.",
             emoji="🛠️",
         )
     # Only the lead profile works with files in its readable folders.
-    if team.has_role(str(getattr(ctx, "profile_name", "") or "").strip(), 'personal'):
+    if team.has_access(str(getattr(ctx, "profile_name", "") or "").strip(), 'personal'):
         register_tool(
             name="file_list",
             toolset="team-delegation",
@@ -2736,7 +2748,7 @@ def register(ctx) -> None:
             description="Move one file or folder in the readable folders to the Trash after approval.",
             emoji="🗑️",
         )
-    if team.has_role(str(getattr(ctx, 'profile_name', '') or '').strip(), 'work'):
+    if team.has_access(str(getattr(ctx, 'profile_name', '') or '').strip(), 'work'):
         from hermes_packs.linked_work import linked_work_read
         register_tool(name='linked_work_read', toolset='team-delegation', schema=linked_work_read.SCHEMA,
                       handler=lambda args, **_: linked_work_read.handle(sys.modules[__name__], args),
@@ -2761,7 +2773,7 @@ def register(ctx) -> None:
     mail_undo.register(ctx,Path(get_hermes_home()),sys.modules[__name__])
     from hermes_packs.calendar import color_write
     color_write.register(ctx,Path(get_hermes_home()),sys.modules[__name__])
-    if team.has_role(str(getattr(ctx, 'profile_name', '') or ''), 'work'):
+    if team.has_access(str(getattr(ctx, 'profile_name', '') or ''), 'work'):
         from functools import partial
         from hermes_constants import get_hermes_home
         from hermes_packs.linked_work import link_decisions
@@ -2770,7 +2782,7 @@ def register(ctx) -> None:
         register_hook('pre_gateway_dispatch', partial(conflict_decisions.dispatch, Path(get_hermes_home())))
         from hermes_packs.linked_work import work_tool_writes
         register_hook('post_tool_call', partial(work_tool_writes.observe, Path(get_hermes_home())))
-    if team.has_role(str(getattr(ctx, 'profile_name', '') or ''), 'personal'):
+    if team.has_access(str(getattr(ctx, 'profile_name', '') or ''), 'personal'):
         from functools import partial
         from hermes_constants import get_hermes_home
         register_hook('pre_gateway_dispatch', partial(video_job.dispatch, Path(get_hermes_home())))

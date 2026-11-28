@@ -308,7 +308,7 @@ def main(argv=None, *, root=None, home=None):
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     root = Path(root) if root else Path.home() / '.hermes'
-    home = Path(home) if home else team.home_of_role('doctor', root)
+    home = Path(home) if home else team.home_of_access('doctor', root)
     try:
         text = run(root, home, Path.home() / 'Library/LaunchAgents',
                    _repository() / '백그라운드-작업-목록.md', dry_run=args.dry_run)

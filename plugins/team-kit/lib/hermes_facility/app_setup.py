@@ -159,8 +159,8 @@ class Adapters:
         scopes = kit.get('personal_scopes', {})
         if not scopes.get('enabled'): return True
         from hermes_facility import team_registry
-        owner = ('personal' if team_registry.has_role(registry.profile_of(home), 'personal') else
-                 'company' if team_registry.has_role(registry.profile_of(home), 'work') else None)
+        owner = ('personal' if team_registry.has_access(registry.profile_of(home), 'personal') else
+                 'company' if team_registry.has_access(registry.profile_of(home), 'work') else None)
         allowed = scopes.get(owner, {}).get('mail_accounts', []) if owner else []
         # Account ids are resolved by a read call before comparing addresses, never chosen here.
         rows = self.execute(home, "JSON.stringify(Application('com.apple.mail').accounts().map(a=>({id:a.id(),addresses:a.emailAddresses()})))")

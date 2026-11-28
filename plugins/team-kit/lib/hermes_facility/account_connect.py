@@ -13,6 +13,7 @@ def record_path(home, connection):
 
 
 def undo_available(home, connection, clock=time.time):
+    if connection == 'google-personal': return False
     path=record_path(home,connection)
     if not path.exists() or path.is_symlink():return False
     record=json.loads(path.read_bytes())
@@ -44,8 +45,27 @@ def set_enabled(config, service, enabled):
         skills['disabled']=disabled
 
 
-def run(root, action, profile, connection, *, clock=time.time):
+def run(root, action, profile, connection, *, clock=time.time, disconnect_mode=None, session=None):
     result=dict(profile=profile,connection=connection,outcome='refused',reason='INVALID_ARGUMENTS')
+    if connection == 'google-personal':
+        from hermes_facility import google_connection as google
+        if action == 'disconnect' and disconnect_mode != 'forget_account':
+            return dict(result, reason='UPDATE_REQUIRED')
+        if action == 'undo': return dict(result, reason='REAUTH_REQUIRED')
+        try:
+            if action == 'disconnect': reply = google.disconnect(root, profile)
+            elif action == 'status': reply = google.status(root, profile, session, clock=clock)
+            elif action == 'cancel': reply = google.cancel(root, profile, session)
+            elif action == 'connect':
+                # The OAuth worker owns selection and validation, never the old token check.
+                from hermes_facility.google_connection_auth import start
+                reply = start(root, profile, clock=clock)
+            else: return result
+            return dict(result, **reply)
+        except (ValueError, OSError) as error:
+            allowed = {'NOT_CONNECTED', 'CONNECTION_INVALID', 'PROFILE_MISSING', 'NO_ACTIVE_JOB',
+                       'UNSAFE_PATH', 'LOCKED', 'TIMEOUT', 'VAULT_CONFLICT', 'CREDENTIALS_UNSAFE'}
+            return dict(result, outcome='failed', reason=str(error) if str(error) in allowed else 'CLEANUP_REQUIRED')
     if connection not in ACCOUNT_IDS or action not in {'connect','disconnect','undo'}:return result
     root=Path(root).resolve()
     try:

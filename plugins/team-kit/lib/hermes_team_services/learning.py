@@ -218,10 +218,15 @@ def hejo_source(home, session_id, *, allow_approval=False):
     text = message['text'].strip()
     if not allow_approval and BARE.fullmatch(text):
         raise ValueError('A bare approval or refusal does not teach a working rule.')
+    files = message.get('files')
+    media = [entry['path'] for entry in files if isinstance(entry, dict)
+             and isinstance(entry.get('mime'), str) and entry['mime'].startswith('image/')
+             and isinstance(entry.get('path'), str) and entry['path'].strip()] if isinstance(files, list) else []
     # The public original and persisted session-row identity are proved together.
     return {'text': text, 'user_id': 'owner', 'chat_id': message['chat_id'], 'chat_type': 'dm',
             'thread_id': message['thread_id'], 'at': message['ts'], 'message_id': row_id,
-            'platform_message_id': message['msg_id'], 'session_id': session_id, 'platform': 'hejo', 'followups': [], 'media': []}
+            'platform_message_id': message['msg_id'], 'session_id': session_id, 'platform': 'hejo',
+            'followups': [], 'media': media}
 
 
 def source(home, session_id, *, allow_approval=False):

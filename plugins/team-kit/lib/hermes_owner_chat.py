@@ -64,6 +64,23 @@ def current_owner_message(env):
         return None
 
 
+def current_owner_message_for_preparation(session_id, env, *, turn_id=None):
+    """Authenticate ingress inside the host preflight; never prove a durable tool turn.
+
+    The platform callback binds the host's explicit session/turn IDs. Ambient process
+    session IDs and prompt text cannot supply or replace that binding.
+    """
+    try:
+        from tools.approval_context import _approval_session_id, _approval_turn_id
+        bound_session, bound_turn = _approval_session_id.get(), _approval_turn_id.get()
+    except (ImportError, AttributeError):
+        return None
+    if (not session_id or session_id != bound_session or not bound_turn
+            or (turn_id is not None and turn_id != bound_turn)):
+        return None
+    return current_owner_message(env)
+
+
 def answered_employee_message(env):
     """Bind a clicked employee post to the current, publicly verified owner ingress."""
     import asyncio

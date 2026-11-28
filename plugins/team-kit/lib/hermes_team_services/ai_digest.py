@@ -491,7 +491,7 @@ def main():
     parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
     home = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
-    if home.resolve() != team.home_of_role('sns', Path.home() / '.hermes').resolve():
+    if home.resolve() != team.home_of_access('sns', Path.home() / '.hermes').resolve():
         print("ai-digest wrong_profile")
         return 1
     if args.preview_hours is not None:

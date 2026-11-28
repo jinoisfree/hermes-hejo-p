@@ -140,7 +140,8 @@ def installed_apps(root, roots=None, self_id=None):
     from hermes_packs.mac_apps import catalog
     from hermes_facility import app_registry, app_connect
     profiles = {p: (h, cfg) for p, h, _, cfg in connections.profile_contexts(root)}
-    groups = {p: dict(profile=p,role_hint=app_registry.role_hint(root,p),connected=[],connectable=[],unavailable=[]) for p in profiles}
+    groups = {p: {"profile": p, "role_hint": app_registry.access_hint(root, p), "connected": [],
+                  "connectable": [], "unavailable": []} for p in profiles}
     result = []
     discovered = {catalog.connection_key(a['bundle_id']): dict(a) for a in scan(roots)}
     discovered.setdefault('service:obsidian-notes', catalog.obsidian_service())

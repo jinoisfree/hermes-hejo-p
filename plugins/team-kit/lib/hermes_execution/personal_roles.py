@@ -84,6 +84,8 @@ def executor(td):
 
 
 def problem(td, name, args):
+    from hermes_execution import google_workspace
+    if name in google_workspace.TOOLS: return google_workspace.access_problem(td, name, args)
     if name == 'google_reauth':
         return td.google_reauth.problem(td, args)
     if name == 'media_save':
@@ -95,7 +97,7 @@ def problem(td, name, args):
         from hermes_constants import get_hermes_home
         grant = tool_granted(get_hermes_home(), name)
         if grant is False: return 'APP_NOT_CONNECTED'
-        if grant is not True and not team.has_role(profile(td), 'work'):
+        if grant is not True and not team.has_access(profile(td), 'work'):
             return _owner_text('CONTACTS_PROFILE_REFUSED: 연락처는 <<work_name>> 전용 도구다.')
         background = any(td.get_session_env(flag, '') or os.environ.get(flag) for flag in
                          ('HERMES_CRON_SESSION', 'HERMES_SINGLE_QUERY_SESSION', 'HERMES_KANBAN_TASK'))
@@ -126,7 +128,7 @@ def problem(td, name, args):
     if scopes is not None and scopes.config(td) is not None and current in scopes.OWNERS and name in scopes.SCOPED_TOOLS:
         return scopes.role_problem(td, name, args)
     scoped = scopes is not None and scopes.config(td) is not None
-    if team.has_role(current, 'personal') and scoped:
+    if team.has_access(current, 'personal') and scoped:
         if name == 'notion':return _owner_text('Notion·공문은 <<work_name>> 담당이다.')
         if name in SECRETARY_FILES | SECRETARY_BROWSER:
             if name in SECRETARY_FILES and scopes.background(td):
@@ -134,7 +136,7 @@ def problem(td, name, args):
             if name in td.BROWSER_ACT_TOOLS and scopes.background(td):
                 return '예약·배경의 브라우저 클릭·입력·키 입력은 거부한다.'
             return None  # configured folder bounds and exact approval gates still apply
-    if team.has_role(current, 'personal'):
+    if team.has_access(current, 'personal'):
         if name not in READS:
             return _owner_text('<<personal_name>>는 조회·검토·보고 담당이다. 원본 변경은 <<work_name>>의 현재 소유자 요청으로 실행한다.')
         if name == 'gmail_direct' and args.get('action') not in MAIL_READ_ACTIONS:
@@ -147,7 +149,7 @@ def problem(td, name, args):
                  and bool(td.get_session_env('HERMES_CRON_SESSION', '') or os.environ.get('HERMES_CRON_SESSION'))
                  and not any(td.get_session_env(flag, '') or os.environ.get(flag) for flag in
                              ('HERMES_SINGLE_QUERY_SESSION', 'HERMES_KANBAN_TASK')))
-    if team.has_role(current, 'work') and (name in PERSONAL_WRITES or (name == 'gmail_direct' and not cron_read)):
+    if team.has_access(current, 'work') and (name in PERSONAL_WRITES or (name == 'gmail_direct' and not cron_read)):
         background = any(td.get_session_env(flag, '') or os.environ.get(flag) for flag in
                          ('HERMES_CRON_SESSION', 'HERMES_SINGLE_QUERY_SESSION', 'HERMES_KANBAN_TASK'))
         if (background or td.get_session_env('HERMES_SESSION_PLATFORM', '') not in OWNER_CHAT_PLATFORMS
@@ -158,16 +160,15 @@ def problem(td, name, args):
 
 
 def readonly_request(td, request):
+    """The oversight role's notes and the read-only mail description; which tools it may use is
+    ``hermes_governance.tool_scope``'s answer, applied by the caller."""
     result = deepcopy(request)
     if isinstance(result.get('tools'), list):
         scopes = getattr(td, 'personal_scopes', None)
         scoped = scopes is not None and scopes.config(td) is not None
-        allowed = (READS | scopes.SCOPED_TOOLS | SECRETARY_FILES | SECRETARY_BROWSER) - {'notion'} if scoped else READS
         from hermes_facility.app_registry import offered
         from hermes_constants import get_hermes_home
         app_tools = offered(get_hermes_home())
-        allowed |= td.selected_skills.offered(td) | td.media_save.offered(td) | app_tools
-        result['tools'] = [t for t in result['tools'] if td._tool_schema_name(t) in allowed]
         for tool in result['tools']:
             fn = tool.get('function', tool)
             if fn.get('name') == 'gmail_direct' and not scoped and 'gmail_direct' not in app_tools:

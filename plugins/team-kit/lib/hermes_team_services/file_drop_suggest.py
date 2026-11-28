@@ -21,7 +21,10 @@ import time
 LIBRARY = Path(__file__).resolve().parent.parent
 if str(LIBRARY) not in sys.path:
     sys.path.insert(0, str(LIBRARY))
+from hermes_facility import team_registry
 from hermes_team_services import file_drop_engine as engines
+
+
 def eligible_profiles(roster):
     return {p: dict(row, roles=[r for r in row.get("roles", ()) if r in {"work", "personal"}])
             for p, row in roster.items() if "doctor" not in row.get("roles", ())
@@ -30,9 +33,7 @@ def eligible_profiles(roster):
 
 def profiles_for(home):
     # Explicit request home; never fall back to an operating roster in a fixture.
-    registry = module("drop_registry", LIBRARY / "hermes_facility/team_registry.py")
-    roster = registry._read(Path(home) / "owner/team.yaml")
-    return eligible_profiles(roster)
+    return eligible_profiles(team_registry.roster_at(home))
 
 APP = {"reveal", "copy_text"}
 ACTIONS = APP | {"summarize", "extract_todos", "add_schedule", "attach_work", "file_away", "compare", "explain", "custom_instruction"}

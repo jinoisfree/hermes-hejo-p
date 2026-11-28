@@ -109,6 +109,9 @@ def _gmail_local_execute(services,
         hermes_home = hermes_home.parent.parent
     token_home = services.personal_scopes.token_home(services.host, hermes_home)
     token_path = token_home / "google_token.json"
+    from hermes_facility import google_connection as employee_google
+    profile = services.personal_scopes.current(services.host)
+    converted = services.personal_scopes.OWNERS.get(profile) == 'personal' and employee_google.lookup(hermes_home, profile) is not None
     if services._gmail_outage_test():
         return services._error("GMAIL_NOT_CONNECTED")
     try:
@@ -119,23 +122,30 @@ def _gmail_local_execute(services,
         hermes_home / "hermes-agent" / "skills" / "productivity"
         / "google-workspace" / "scripts" / "google_api.py"
     )
-    if not token_path.is_file():
+    if converted:
+        from hermes_execution import google_workspace
+        account = employee_google.resolve(hermes_home, profile)['account']
+        script_path = Path(google_workspace.__file__)
+        token_home = services.team.home_of(profile, hermes_home)
+    if not converted and not token_path.is_file():
         return services._error("GMAIL_NOT_CONNECTED")
     if not python_path.is_file() or not script_path.is_file():
         return services._error("GMAIL_LOCAL_API_UNAVAILABLE")
 
+    prefix = [str(python_path), str(script_path)]
+    if converted: prefix += ['--profile', profile, '--binding', account['binding_id']]
     if operation == "send":
         command = [
-            str(python_path), str(script_path), "gmail", "send",
+            *prefix, "gmail", "send",
             "--to", str(values["to"]),
             "--subject", str(values["subject"]),
             "--body", str(values["body"]),
         ]
     elif operation == "read":
-        command = [str(python_path), str(script_path), "gmail", "get", values["message_id"]]
+        command = [*prefix, "gmail", "get", values["message_id"]]
     else:
         command = [
-            str(python_path), str(script_path), "gmail", "search",
+            *prefix, "gmail", "search",
             str(values["query"]), "--max", str(values["limit"]),
         ]
 
@@ -233,7 +243,15 @@ def _gmail_extra(services, request: dict[str, Any], runner: Any = None, *, on_pr
         return None, "GMAIL_NOT_CONNECTED"
     root = services._gmail_root()
     token_home = services.personal_scopes.token_home(services.host, root)
-    if not (token_home / "google_token.json").is_file():
+    from hermes_facility import google_connection as employee_google
+    profile = services.personal_scopes.current(services.host)
+    converted = services.personal_scopes.OWNERS.get(profile) == 'personal' and employee_google.lookup(root, profile) is not None
+    if 'google_binding_id' in request:
+        employee_google.require_job_binding(root, profile, request['google_binding_id'])
+    if converted:
+        account = employee_google.resolve(root, profile)['account']
+        request = {**request, 'profile': profile, 'binding_id': request.get('google_binding_id', account['binding_id'])}
+    if not converted and not (token_home / "google_token.json").is_file():
         return None, "GMAIL_NOT_CONNECTED"
     try:
         python_path = services._gmail_python(root)
@@ -254,8 +272,10 @@ def _gmail_extra(services, request: dict[str, Any], runner: Any = None, *, on_pr
         return None if malformed else result
     execute = runner or subprocess.run
     try:
+        payload = {**request, 'root': str(root)}
+        if not converted: payload['token_home'] = str(token_home)
         proc = execute([str(python_path), str(Path(__file__).with_name("gmail_extra.py"))],
-                       input=json.dumps({**request, "root": str(root), "token_home": str(token_home)}), capture_output=True, text=True,
+                       input=json.dumps(payload), capture_output=True, text=True,
                        timeout=120, check=False, env={**os.environ, "HERMES_HOME": str(root)})
     except (OSError, subprocess.TimeoutExpired) as exc:
         if isinstance(exc,subprocess.TimeoutExpired):frames(exc.stdout)
@@ -396,7 +416,7 @@ def _company_mail_cron_read(services, action, account):
     """Only the transferred company mailbox watch; keep the scope and background guards above."""
     env = lambda key: services.get_session_env(key, "") or os.environ.get(key, "")
     cfg = services.personal_scopes.config(services.host)
-    return (services.team.has_role(services.personal_roles.profile(services.host), 'work')
+    return (services.team.has_access(services.personal_roles.profile(services.host), 'work')
             and bool(env("HERMES_CRON_SESSION"))
             and not any(env(f) for f in ("HERMES_SINGLE_QUERY_SESSION", "HERMES_KANBAN_TASK"))
             and action in {"lookup", "read", "thread"}
@@ -442,8 +462,8 @@ def _mail_account_read(services, args, account, runner):
         if action == "lookup":
             limit = min(20, max(1, int(args.get("limit") or 5)))
             cache_root = None
-            if services.team.has_role(services.personal_roles.profile(services.host), 'work') and not services.personal_scopes.background(services.host):
-                cache_root = services.team.home_of_role('work', services._gmail_root()) / 'cache/mail-search'
+            if services.team.has_access(services.personal_roles.profile(services.host), 'work') and not services.personal_scopes.background(services.host):
+                cache_root = services.team.home_of_access('work', services._gmail_root()) / 'cache/mail-search'
             response = services.mail_app.search(account, str(args.get("query") or ""), limit, runner,
                                        all_mailboxes=True, cache_root=cache_root)
             search_coverage = response.coverage
@@ -481,11 +501,17 @@ def _gmail_scope_preflight(services, args, runner=None):
     cfg = services.personal_scopes.config(services.host)
     if cfg and not cfg.get('invalid'):
         account = services.personal_scopes.mailbox(services.host, args, cfg)
-        home = services.team.home_of_role('personal', root) if account == cfg['personal']['gmail'].casefold() else root
+        home = services.team.home_of_access('personal', root) if account == cfg['personal']['gmail'].casefold() else root
     else:
         home = services.personal_scopes.token_home(services.host, root)
     request = {'root': str(root), 'token_home': str(home), 'action': action,
                **{k: args[k] for k in services.GMAIL_WRITE_FIELDS[action] if k in args}}
+    from hermes_facility import google_connection as employee_google
+    profile = services.personal_scopes.current(services.host)
+    if services.personal_scopes.OWNERS.get(profile) == 'personal' and employee_google.lookup(root, profile) is not None:
+        binding = employee_google.resolve(root, profile)['account']
+        request.pop('token_home')
+        request.update(profile=profile, binding_id=binding['binding_id'])
     try:
         if services.gmail_extra.FILTER_SCOPE in services.gmail_extra.token_scopes(request):
             return None

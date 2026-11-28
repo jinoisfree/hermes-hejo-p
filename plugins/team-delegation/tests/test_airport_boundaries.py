@@ -10,7 +10,7 @@ LIBRARY = next(p for p in (KIT / 'lib', KIT.parent / 'team-kit/lib') if p.is_dir
 sys.path.insert(0, str(LIBRARY))
 from hermes_facility.airport_boundaries import read_source, scan
 
-FAKE_EMPLOYEE_ID = 'sns-manager'
+FAKE_EMPLOYEE_ID = 'fixture-employee'
 
 
 @pytest.mark.parametrize(('line', 'kind'), [

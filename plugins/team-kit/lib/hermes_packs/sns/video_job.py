@@ -83,12 +83,15 @@ def _owner(home):
 
 async def dispatch(home, event=None, session_store=None, **_):
     """Authenticated Slack source, not model history or a supplied tool flag."""
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     from hermes_constants import get_hermes_home
     home = Path(home).resolve()
     source = getattr(event, 'source', None)
-    if (not team.home_has_role(home, 'personal') or Path(get_hermes_home()).resolve() != home
+    if (not team.home_has_access(home, 'personal') or Path(get_hermes_home()).resolve() != home
             or getattr(event, 'internal', False) or getattr(source, 'is_bot', False)
-            or not (getattr(source, 'profile', None) is None or team.has_role(getattr(source, 'profile', None), 'personal'))
+            or not (getattr(source, 'profile', None) is None or team.has_access(getattr(source, 'profile', None), 'personal'))
             or getattr(getattr(source, 'platform', None), 'value', '') != 'slack'):
         return
     owner = _owner(home)
@@ -145,7 +148,7 @@ def _unrevoked_open(home, key):
 def missing_job_problem(td, wrapped):
     """Stop a lost job before the core can prompt for the same risky terminal call."""
     ss = td.selected_skills
-    if (not team.has_role(td.personal_roles.profile(td), 'personal') or not ss.enabled(td)
+    if (not team.has_access(td.personal_roles.profile(td), 'personal') or not ss.enabled(td)
             or not ss.owner_chat(td)):
         return None
     from hermes_constants import get_hermes_home
@@ -182,7 +185,7 @@ def grant(td, original, wrapped, context):
     """
     expire()
     ss = td.selected_skills
-    if (not team.has_role(td.personal_roles.profile(td), 'personal') or not ss.enabled(td)
+    if (not team.has_access(td.personal_roles.profile(td), 'personal') or not ss.enabled(td)
             or not ss.owner_chat(td) or ss.problem(td, 'terminal', original)):
         return
     try:

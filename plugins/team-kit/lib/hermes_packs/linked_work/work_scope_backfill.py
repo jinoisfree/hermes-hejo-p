@@ -84,7 +84,7 @@ def report(home, rows):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--db',type=Path,default=Path.home()/'.hermes/shared/common-work-links.sqlite3')
-    p.add_argument('--home',type=Path,default=team.home_of_role('work', Path.home()/'.hermes'))
+    p.add_argument('--home',type=Path,default=team.home_of_access('work', Path.home()/'.hermes'))
     p.add_argument('--dry-run',action='store_true')
     p.add_argument('--apply',action='store_true')
     p.add_argument('--report',action='store_true')

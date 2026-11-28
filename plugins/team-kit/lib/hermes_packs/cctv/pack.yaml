@@ -25,4 +25,4 @@ settings:
 compatibility:
   hosts: [team-kit]
   registration: host
-tools: [cctv_reference, cctv_now]
+tools: [cctv_reference, cctv_now, cctv_zoom]

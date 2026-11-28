@@ -62,8 +62,33 @@ def missing_merge(current, defaults):
     return current
 
 
-def assemble_config(before, *, defaults=None, packs=(), plugins=(), app_settings=None):
-    """Pure byte composer; comments/order and unrelated/channel keys survive."""
+def disable_legacy_google(config):
+    """Projection of an employee vault entry, including a connected new binding.
+
+    Old consumers must remain disabled after reconnect and after any unrelated
+    app assembly. This is a derived compatibility barrier, never a second owner
+    setting or an indication that the new binding is disabled.
+    """
+    from hermes_facility.account_connect import set_enabled
+    set_enabled(config, 'google', False)
+    kit = config.get('plugins', {}).get('entries', {}).get('team-kit', {}).get('settings', {})
+    if isinstance(kit.get('gmail'), dict): kit['gmail']['enabled'] = False
+
+
+def copy_slack_toolsets(toolsets):
+    """Apply the existing Slack-to-hejo projection to a platform mapping."""
+    if not isinstance(toolsets, dict): raise ValueError('CONFIG_INVALID')
+    if 'slack' in toolsets:
+        selected = toolsets['slack']
+        if not isinstance(selected, list): raise ValueError('CONFIG_INVALID')
+        toolsets['hejo'] = ['hermes-hejo' if name == 'hermes-slack' else name for name in selected]
+
+
+def assemble_config(before, *, defaults=None, packs=(), plugins=(), app_settings=None, google_binding_present=False):
+    """Pure byte composer; comments/order and unrelated/channel keys survive.
+
+    Only installation supplies explicit pack selections through packs.
+    """
     try:
         config = json.loads(before) if before.strip() else {}
         json_format = True
@@ -85,10 +110,11 @@ def assemble_config(before, *, defaults=None, packs=(), plugins=(), app_settings
         plugin = entries.setdefault(name, {})
         plugin.setdefault('enabled', True)
         settings = plugin.setdefault('settings', {})
-        chosen = settings.setdefault('packs', {}).setdefault('enabled', [])
-        if not isinstance(chosen, list): raise ValueError('CONFIG_INVALID')
-        for pack in packs:
-            if pack not in chosen: chosen.append(pack)
+        if packs:
+            chosen = settings.setdefault('packs', {}).setdefault('enabled', [])
+            if not isinstance(chosen, list): raise ValueError('CONFIG_INVALID')
+            for pack in packs:
+                if pack not in chosen: chosen.append(pack)
         for key, value in (app_settings or {}).get(name, {}).items(): settings[key] = deepcopy(value)
     if app_settings:
         toolsets = config.setdefault('platform_toolsets', {})
@@ -98,17 +124,13 @@ def assemble_config(before, *, defaults=None, packs=(), plugins=(), app_settings
             if not isinstance(chosen, list): raise ValueError('CONFIG_INVALID')
             for name in plugins:
                 if name not in chosen: chosen.append(name)
-    toolsets = config.get('platform_toolsets', {})
-    if not isinstance(toolsets, dict): raise ValueError('CONFIG_INVALID')
-    if 'slack' in toolsets:
-        selected = toolsets['slack']
-        if not isinstance(selected, list): raise ValueError('CONFIG_INVALID')
-        toolsets['hejo'] = ['hermes-hejo' if name == 'hermes-slack' else name for name in selected]
+    copy_slack_toolsets(config.get('platform_toolsets', {}))
     routes = (defaults or {}).get('platforms', {}).get('slack', {}).get('common_router_thread_routes', {})
     if routes.get('profiles'):
         chosen = config['platforms']['slack']['common_router_thread_routes'].setdefault('profiles', [])
         for profile in routes['profiles']:
             if profile not in chosen: chosen.append(profile)
+    if google_binding_present: disable_legacy_google(config)
     return (json.dumps(config, ensure_ascii=False, indent=2) + '\n').encode() if json_format else yaml_bytes(config, CONFIG)
 
 
@@ -128,6 +150,21 @@ def assemble_manifest(before, default_tools, app_tools, *, required=None):
         if current!=merged:value[field]=merged;changed=True
     if not changed:return before
     return yaml_bytes(value,CONFIG)
+
+
+def workspace_manifest(before, canonical, selected_tools):
+    """Merge selected Workspace declarations; owner grants/other fields are opaque."""
+    from hermes_execution.google_workspace import TOOLS
+    source = yaml_load(canonical, CONFIG)
+    old = yaml_load(before, CONFIG)
+    declared = source.get('provides_tools')
+    current = old.get('provides_tools', [])
+    if (not isinstance(declared, list) or not isinstance(current, list)
+            or any(not isinstance(t, str) for t in current + declared)
+            or not set(TOOLS).issubset(declared) or not set(selected_tools).issubset(TOOLS)):
+        raise ValueError('MANIFEST_INVALID')
+    return assemble_manifest(before, current, list(selected_tools), required={
+        k: source.get(k, []) for k in ('provides_hooks', 'provides_middleware')}) if selected_tools else before
 
 
 def app_manifests(root,home,profile,tools):

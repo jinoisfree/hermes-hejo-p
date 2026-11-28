@@ -54,7 +54,7 @@ def stores(home, base):
     skill = base.skill_report()
     result = [(base.path(home), base.load), (skill.path(home), skill.load)]
     from hermes_facility.connections import home_service_enabled
-    if team.home_has_role(home, 'customers') and home_service_enabled(home,'instagram') and (Path(home) / 'plugins/instagram-dm/learning_report.py').is_file():
+    if team.home_has_access(home, 'customers') and home_service_enabled(home,'instagram') and (Path(home) / 'plugins/instagram-dm/learning_report.py').is_file():
         black = black_report(home)
         result.insert(0, (black._path(), lambda unused: black._load()))
     return result
@@ -251,7 +251,7 @@ def decide(home, args, src, base):
         return {'ok': True, 'message': f"{'학습' if scope == 'learning' else '스킬'} {numbers[0]}번에서 무엇을 어떻게 고칠까? 바꿀 내용을 답해 줘."}
     results = []
     if scope in {'all', 'learning'} and report.get('items'):
-        if team.home_has_role(home, 'customers') and store.name == 'instagram-dm-learning-reports.json':
+        if team.home_has_access(home, 'customers') and store.name == 'instagram-dm-learning-reports.json':
             result = json.loads(black_report(home)._review_verified(args, src))
             if not result.get('ok'):
                 raise ValueError('학습 검토 일부를 완료하지 못했어. 원래 보고의 상태를 확인해 줘.')
@@ -280,6 +280,9 @@ def handle(home, args, base, session_id='', **_):
 
 
 async def dispatch(home, base, event=None, **_):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     source = getattr(event, 'source', None)
     platform = str(getattr(getattr(source, 'platform', None), 'value', ''))
     if platform not in {'slack', 'hejo'} or getattr(event, 'internal', False):

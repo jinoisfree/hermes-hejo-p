@@ -18,3 +18,5 @@ settings:
 compatibility:
   hosts: [team-kit]
   registration: host
+tools:
+  - notion

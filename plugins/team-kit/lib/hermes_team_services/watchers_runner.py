@@ -47,7 +47,7 @@ def arguments(kind, item):
 
 
 def run(kind):
-    home = team.home_of_role('doctor', Path.home() / '.hermes')
+    home = team.home_of_access('doctor', Path.home() / '.hermes')
     config = home / 'workspace/watchers' / (kind + '.json')
     if config.is_symlink() or config.stat().st_size > 32768:
         raise ValueError('invalid watcher configuration')

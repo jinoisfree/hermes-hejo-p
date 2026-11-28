@@ -11,10 +11,12 @@ from hermes_facility.owner_text import render as _owner_text
 from hermes_owner_chat import OWNER_CHAT_PLATFORMS
 
 from hermes_facility.loading import source_path
+from . import tool_scope
 import json, base64, fcntl, hashlib, logging, html, os, re, sqlite3, subprocess, tempfile, sys, threading, time, unicodedata
 from html.parser import HTMLParser
 from datetime import date as date_type, datetime as datetime_type, timedelta
 from pathlib import Path
+from contextlib import ExitStack
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
@@ -199,11 +201,20 @@ def _lead_skill_write_gate(services, args: Any, **context: Any) -> str | None:
     except Exception:
         return "Skill write validation failed; this call is refused."
 
-def _tool_execution_guard(services, tool_name: str, args: dict[str, Any], next_call, **context: Any) -> Any:
+def _tool_execution_guard(services, tool_name, args, next_call, **context):
+    with ExitStack() as stack:
+        try: stack.enter_context(services.request_approvals.google_execution(services.host, tool_name, args, context))
+        except ValueError as error: return services._error(str(error), mutation_calls=0)
+        return _tool_execution_guard_inner(services, tool_name, args, next_call, **context)
+
+
+def _tool_execution_guard_inner(services, tool_name: str, args: dict[str, Any], next_call, **context: Any) -> Any:
     profile = (services.get_session_env("HERMES_SESSION_PROFILE", "") or os.environ.get("HERMES_PROFILE") or services._home_profile() or "").strip()
     platform = (services.get_session_env("HERMES_SESSION_PLATFORM", "") or "").strip().lower()
     tool_name = str(tool_name or "")
     call_args = args if isinstance(args, dict) else {}
+    if problem := tool_scope.execution_problem(services, tool_name, **context):
+        return services._error(problem, mutation_calls=0)
     try:
         services.video_job.expire()
     except Exception:
@@ -212,6 +223,13 @@ def _tool_execution_guard(services, tool_name: str, args: dict[str, Any], next_c
         return next_call(args)
     if problem := services._personal_role_problem(tool_name, call_args):
         return services._error(problem)
+    from hermes_execution import google_workspace
+    if tool_name in google_workspace.TOOLS:
+        if services.request_approvals.allowed(services.host, tool_name, call_args, context):
+            if not services.request_approvals.consume(services.host, tool_name, call_args, context):
+                return services._error('GOOGLE_APPROVAL_REQUIRED', mutation_calls=0)
+        from hermes_governance import app_tools
+        with app_tools.native(tool_name, call_args): return next_call(args)
     if tool_name == 'gmail_direct' and services.full_mail_tools.handles(services.host, call_args):
         if problem := services.full_mail_tools.problem(services.host, call_args):
             return services._error(problem, mutation_calls=0)
@@ -249,64 +267,22 @@ def _tool_execution_guard(services, tool_name: str, args: dict[str, Any], next_c
             return services._error("샌드박스 또는 영상 제작 승인 검증에 실패해 실행을 거부한다.")
     chat = platform in OWNER_CHAT_PLATFORMS
     browse_context = services._lead_browse_context()
-    if services.team.has_role(profile, 'personal') and tool_name == "skill_manage":
+    if services.team.has_access(profile, 'personal') and tool_name == "skill_manage":
         if problem := services._lead_skill_write_gate(args, **context):
             return services._error(problem)
     if tool_name in services.LEAD_BROWSE_TOOLS and (os.environ.get("HERMES_KANBAN_TASK") or not browse_context) and not services._secretary_cron_back(profile, tool_name):
-        if not services.team.has_role(profile, 'personal') or browse_context != "kanban":
+        if not services.team.has_access(profile, 'personal') or browse_context != "kanban":
             return services._error("Page actions run only in the lead profile's human chat or its own kanban card.")
     # A card run has no human watching its shell or file changes.
     if os.environ.get("HERMES_KANBAN_TASK") and tool_name in services.SHELL_TOOLS:
         return services._error(
             f"A card run does not use {tool_name}. If this task needs it, call kanban_block "
             "with kind='needs_input' and say exactly what you would run.")
-    if services._is_wiki(profile) and chat and services._reads_the_web(tool_name):
-        return services._error(_owner_text("<<default_name>> does not search or browse the web in chat; <<personal_full_name>> does web research"))
-    if services._is_executor(profile) and chat:
-        allowed_tools = {
-            "calendar_direct_lookup",
-            "calendar_direct_mutation",
-            "google_calendar_color_get",
-            "google_calendar_color_set",
-            "apple_notes_direct_lookup",
-            "apple_notes_direct_mutation",
-            "gmail_direct",
-            "messages_direct_lookup",
-            "personal_work_bundle",
-            "personal_work_rollback",
-            "common_work_create",
-            "common_work_get",
-            "common_work_link",
-            "common_work_complete",
-            "knowledge_ref_link",
-            "knowledge_ref_get",
-            "knowledge_ref_unlink",
-            "memory",
-            "session_search",
-        }
-        allowed_tools |= services.LEARNING_TOOLS
-        allowed_tools |= services.selected_skills.offered(services.host) | services.media_save.offered(services.host)
-        if services.team.has_role(profile, 'work'):
-            allowed_tools |= services.personal_roles.WORK_TOOLS
-            allowed_tools |= services.personal_scopes.SCOPED_TOOLS if services.personal_scopes.config(services.host) is not None else frozenset()
-            allowed_tools.discard('messages_direct_lookup')
-        if services.team.has_role(profile, 'personal'):
-            allowed_tools |= services.LEAD_CHAT_TOOLS
-        from hermes_facility.app_registry import offered
-        from hermes_constants import get_hermes_home
-        allowed_tools |= offered(get_hermes_home())
-        if tool_name not in allowed_tools:
-            return services._error(
-                f"{services.PERSONAL_PROFILE} routed personal work permits only Calendar, "
-                "Apple Notes, Gmail, and Messages direct tools"
-                + (", plus web search, page reading, files in its readable folders, and its own background cards"
-                   if services.team.has_role(profile, 'personal') else "")
-            )
-    if services.team.has_role(profile, 'personal') and (chat or os.environ.get("HERMES_KANBAN_TASK")):
+    if services.team.has_access(profile, 'personal') and (chat or os.environ.get("HERMES_KANBAN_TASK")):
         if tool_name == "kanban_create" and str(call_args.get("assignee") or "").strip() != profile:
             return services._error(f"{profile} may hand background work only to itself: set assignee to '{profile}'")
     # In chat and in its own card runs the lead profile sees files only where it was told it may.
-    if services.team.has_role(profile, 'personal') and (chat or os.environ.get("HERMES_KANBAN_TASK")):
+    if services.team.has_access(profile, 'personal') and (chat or os.environ.get("HERMES_KANBAN_TASK")):
         if tool_name in services.LEAD_FILE_READ_TOOLS | services.LEAD_FILE_CHANGE_TOOLS:
             if problem := services._lead_file_problem(tool_name, call_args):
                 return services._error(problem)
@@ -319,11 +295,11 @@ def _tool_execution_guard(services, tool_name: str, args: dict[str, Any], next_c
         if tool_name == "browser_navigate" and not services._public_web_url(call_args.get("url")):
             return services._error("browser_navigate reads public http(s) pages only; this address is not one")
         services._mark_request_scope(services._WEB_READ_SCOPES)
-    if services.team.has_role(profile, 'personal') and chat and tool_name == "kanban_create":
+    if services.team.has_access(profile, 'personal') and chat and tool_name == "kanban_create":
         result = next_call(args)
         services._answer_in_one_post(result)
         return result
-    if (services.team.has_role(profile, 'personal') or (services.team.has_role(profile, 'work') and services.personal_scopes.config(services.host) is not None)) and browse_context in {"chat", "kanban"} and tool_name in services.LEAD_BROWSE_TOOLS | {"browser_navigate", "browser_snapshot"}:
+    if (services.team.has_access(profile, 'personal') or (services.team.has_access(profile, 'work') and services.personal_scopes.config(services.host) is not None)) and browse_context in {"chat", "kanban"} and tool_name in services.LEAD_BROWSE_TOOLS | {"browser_navigate", "browser_snapshot"}:
         next_call = services._browsing(next_call, tool_name, context)
     if tool_name=='personal_work_bundle':
         from hermes_governance import bundle_undo
@@ -519,13 +495,13 @@ def _personal_mutation_approval_single(services,
     browse_context = services._lead_browse_context()
     if services._team_kit_review_skill_write(str(tool_name or "")):
         return None
-    if services.team.has_role(profile, 'personal') and tool_name == "skill_manage":
+    if services.team.has_access(profile, 'personal') and tool_name == "skill_manage":
         return services._lead_skill_approval(args, tool_call_id=tool_call_id, turn_id=turn_id, session_id=session_id)
     if tool_name in services.LEAD_BROWSE_TOOLS and (card_run or not browse_context) and not services._secretary_cron_back(profile, tool_name):
-        if not services.team.has_role(profile, 'personal') or browse_context != "kanban":
+        if not services.team.has_access(profile, 'personal') or browse_context != "kanban":
             return {"action": "block", "message": (
                 "Page actions run only in the lead profile's human chat or its own kanban card.")}
-    if services.team.has_role(profile, 'work') and services.personal_scopes.config(services.host) is not None and tool_name in services.BROWSER_ACT_TOOLS:
+    if services.team.has_access(profile, 'work') and services.personal_scopes.config(services.host) is not None and tool_name in services.BROWSER_ACT_TOOLS:
         if browse_context != 'chat' or card_run:
             return {'action':'block','message':'예약·배경의 브라우저 클릭·입력·키 입력은 거부한다.'}
         try:
@@ -540,7 +516,7 @@ def _personal_mutation_approval_single(services,
             digest = hashlib.sha256(command.encode("utf-8", "replace")).hexdigest()[:12]
             return {"action": "approve", "rule_key": f"wiki-network:{digest}",
                     "message": f"승인하면 실행합니다. 셸에서 네트워크를 쓰는 명령입니다: {' '.join(command.split())[:500]}"}
-    if services.team.has_role(profile, 'personal') and (chat or card_run):
+    if services.team.has_access(profile, 'personal') and (chat or card_run):
         call_args = args if isinstance(args, dict) else {}
         # A file call outside the readable folders is refused here, before the user is asked to approve it.
         if tool_name in services.LEAD_FILE_READ_TOOLS | services.LEAD_FILE_CHANGE_TOOLS:
@@ -574,7 +550,7 @@ def _personal_mutation_approval_single(services,
                 return gate
     if problem := services._personal_role_problem(str(tool_name), args if isinstance(args, dict) else {}):
         return {"action": "block", "message": problem}
-    if (services.team.has_role(profile, 'personal') and tool_name in {'write_file', 'patch'}
+    if (services.team.has_access(profile, 'personal') and tool_name in {'write_file', 'patch'}
             and services.get_session_env('HERMES_SESSION_PLATFORM', '').strip().lower() in {'slack', 'hejo'}):
         return services._lead_workspace_write_approval(tool_name, args, tool_call_id=tool_call_id)
     if tool_name == 'contacts_direct_mutation':
@@ -590,7 +566,7 @@ def _personal_mutation_approval_single(services,
     from hermes_facility.app_registry import tool_granted
     from hermes_constants import get_hermes_home
     if (tool_granted(get_hermes_home(),tool_name) is not True and not services._is_executor(profile)
-            and not (services.team.has_role(profile,'personal') and services.personal_scopes.config(services.host) is not None)):
+            and not (services.team.has_access(profile,'personal') and services.personal_scopes.config(services.host) is not None)):
         return None
     if tool_name == "personal_work_bundle":
         if 'capture' in args or 'scope_change' in args:
@@ -645,10 +621,22 @@ def _personal_mutation_approval_single(services,
     return None
 
 def _personal_mutation_approval(services, tool_name, args, tool_call_id='', turn_id='', session_id='', **context):
+    context.update(tool_call_id=tool_call_id, turn_id=turn_id, session_id=session_id)
+    try:
+        services.request_approvals.remember_google(services.host, tool_name, args, context)
+        return _personal_mutation_approval_inner(services, tool_name, args, **context)
+    except (ValueError, OSError):
+        return {'action': 'block', 'message': 'GOOGLE_NOT_CONNECTED_OR_ACCOUNT_CHANGED'}
+
+
+def _personal_mutation_approval_inner(services, tool_name, args, tool_call_id='', turn_id='', session_id='', **context):
     from hermes_constants import get_hermes_home
     context.update(tool_call_id=tool_call_id, turn_id=turn_id, session_id=session_id)
     if not isinstance(args, dict):
         return services._personal_mutation_approval_single(tool_name, args, **context)
+    from hermes_execution import google_workspace
+    if tool_name in google_workspace.TOOLS:
+        return google_workspace.approval(services.host, tool_name, args, context)
     if tool_name == 'gmail_direct' and services.full_mail_tools.handles(services.host, args):
         if args.get('action') in services.full_mail_tools.MAIL_READS:
             problem = services.full_mail_tools.problem(services.host, args)
@@ -682,12 +670,12 @@ def _personal_owner_error(services, tool_name: str) -> str | None:
     from hermes_constants import get_hermes_home
     if tool_granted(get_hermes_home(), tool_name) is True:
         return None  # role_problem already proved owner authority; per-call containers remain guarded.
-    if services.team.has_role(profile, 'work') and tool_name == 'messages_direct_lookup':
+    if services.team.has_access(profile, 'work') and tool_name == 'messages_direct_lookup':
         return services._error('Messages lookup remains with the read-only oversight profile.')
-    if (services.team.has_role(profile, 'personal') and services.personal_scopes.config(services.host) is not None
+    if (services.team.has_access(profile, 'personal') and services.personal_scopes.config(services.host) is not None
             and tool_name in services.personal_scopes.SCOPED_TOOLS):
         return None
-    if services._is_executor(profile) or ((services.team.has_role(profile, 'personal') or services._is_executor(profile)) and tool_name in services.personal_roles.PERSONAL_READS):
+    if services._is_executor(profile) or ((services.team.has_access(profile, 'personal') or services._is_executor(profile)) and tool_name in services.personal_roles.PERSONAL_READS):
         return None
     return services._error(f"{tool_name} is restricted to the {services._personal_executor()} profile", **fields)
 

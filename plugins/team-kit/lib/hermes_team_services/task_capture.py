@@ -46,7 +46,7 @@ MAIL_CHOICES = {':hp-memo: 메모':'lv1', ':hp-notion: 메모+노션':'lv2', ':h
 def mail_thread(home, session_id):
     """Only the latest inbound's bounded transport thread context supplies bare-word meaning; a steer or
     redirect that interrupted its turn is not an inbound."""
-    if not team.home_has_role(home, 'work') or not session_id:
+    if not team.home_has_access(home, 'work') or not session_id:
         return False
     try:
         quoted, quoted_args = quoted_row_sql()
@@ -145,7 +145,7 @@ def selection(text, *, mail=False):
 
 
 def active(home, text, session_id=''):
-    if not team.home_has_role(home, 'work'):
+    if not team.home_has_access(home, 'work'):
         return False
     if re.search(r'(?:할\s*일|업무).*(?:등록|추가|만들|저장)|(?:등록|추가|저장).*(?:할\s*일|업무)', str(text or '')):
         return True

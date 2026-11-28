@@ -89,7 +89,8 @@ def filter_request(home, learning, request, **_):
         return None
     _, task = worker(home, learning)
     capabilities = learning.extension('project_capabilities')
-    allowed = capabilities.consult_tools(capabilities.load_settings(home), task['profile'])
+    from tools.tool_search import BRIDGE_TOOL_NAMES
+    allowed = capabilities.consult_tools(capabilities.load_settings(home), task['profile']) | BRIDGE_TOOL_NAMES
     tools = request.get('tools')
     if isinstance(tools, list):
         return {'request': dict(request, tools=[t for t in tools if t.get('function', {}).get('name', t.get('name')) in allowed])}
@@ -124,7 +125,7 @@ def consult(home, learning, store, key, task_id, turn):
         task = next(t for t in project['tasks'] if t['id'] == task_id)
         if task['profile'] not in cfg.get('profile_homes', {}) or task['profile'] == turn['source']['profile']:
             raise ValueError('Choose another configured project worker.')
-        if team.has_role(task['profile'], 'doctor'):
+        if team.has_access(task['profile'], 'doctor'):
             raise ValueError(_owner_text('<<doctor_name>> 시스템 진단은 handoff로 넘겨 실제 소유자 대화에서 실행한다. 문서 조회·검토는 맡기지 않는다.'))
         if task['status'] != 'pending':
             raise ValueError('Choose an unstarted consultation task.')

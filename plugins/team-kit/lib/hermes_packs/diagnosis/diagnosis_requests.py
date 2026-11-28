@@ -75,8 +75,8 @@ CUSTOMERS_ID = team.first_with('customers') or 'customers'
 
 def request_channels(profile, platform='slack'):
     if platform == 'hejo':
-        role = 'customer_room' if team.has_role(profile, 'customers') else 'work_room'
-        return {D.target(team.home_of_role('doctor', ROOT), role, slack=None)}
+        role = 'customer_room' if team.has_access(profile, 'customers') else 'work_room'
+        return {D.target(team.home_of_access('doctor', ROOT), role, slack=None)}
     cfg = settings(profile).get('projects', {})
     hub = {cfg.get('channel_id')} if cfg.get('enabled') is True and cfg.get('channel_id') else set()
     room = REQUESTERS[profile]['channel']
@@ -86,7 +86,7 @@ def request_channels(profile, platform='slack'):
 def worded(text, profile):
     """Black Cow's wording rewritten for another requester; unchanged for Black Cow."""
     who = REQUESTERS[profile]
-    if team.has_role(profile, 'customers'):
+    if team.has_access(profile, 'customers'):
         return text
     return (text.replace(_NORMAL, who['normal']).replace('근거 자료가 없어 초안 미작성, 승인 대기, 종결, 감사 인사 자동 종결, 문구 교정·운영 원칙 학습', who['normal'])
             .replace(_owner_text('<<customers_name>>방'), who['room']).replace(_owner_text('<<customers_name>>야'), who['call']).replace(_owner_text('<<customers_name>>'), who['name']).replace('고객 DM 원문', who['quote']))
@@ -139,14 +139,14 @@ def read(identifier):
     if not isinstance(r, dict) or not isinstance(r.get('created_at'), (int, float)) or not math.isfinite(r['created_at']):
         raise ValueError('Invalid request timestamp')
     if r.get('source') == 'limit_report':
-        if (r.get('id') != identifier or not team.has_role(r.get('requester_profile'), 'personal') or
+        if (r.get('id') != identifier or not team.has_access(r.get('requester_profile'), 'personal') or
                 r.get('category') != 'unexpected_tool_error' or r.get('deferred') != 'night'):
             raise ValueError('Invalid limit record provenance')
         limit_values({k: r[k] for k in LIMIT_FIELDS if k in r})
         limit_origin(r.get('platform'), r.get('channel'), r.get('thread_ts'), r.get('owner'))
         return r
     who = REQUESTERS.get(r.get('requester_profile'))
-    if r.get('source') == 'program' and not team.has_role(r.get('requester_profile'), PROGRAM_KINDS.get(r.get('kind'))):
+    if r.get('source') == 'program' and not team.has_access(r.get('requester_profile'), PROGRAM_KINDS.get(r.get('kind'))):
         raise ValueError('Invalid request provenance')
     native = r.get('platform', 'slack') == 'hejo'
     thread = str(r.get('thread_ts', ''))
@@ -229,7 +229,7 @@ def valid_run():
     if not os.environ.get(REQUEST_ENV):
         return False
     profile = get_session_env('HERMES_SESSION_PROFILE', '') or os.environ.get('HERMES_PROFILE', '')
-    if not team.has_role(profile, 'doctor') or os.environ.get('HERMES_KANBAN_TASK') or get_session_env('HERMES_CRON_SESSION', '') not in ('', '0', 'false'):
+    if not team.has_access(profile, 'doctor') or os.environ.get('HERMES_KANBAN_TASK') or get_session_env('HERMES_CRON_SESSION', '') not in ('', '0', 'false'):
         raise ValueError('Not an authorized diagnosis run')
     if get_session_env('HERMES_SINGLE_QUERY_SESSION', '').lower() not in ('1', 'true', 'yes'):
         raise ValueError('Diagnosis execution requires oneshot')
@@ -306,7 +306,7 @@ def limit_origin(platform, chat_id, thread_ts, owner):
         raise ValueError('Invalid limit record origin')
     if platform == 'slack':
         import hermes_yaml as yaml
-        cfg = yaml.safe_load((team.home_of_role('personal', ROOT) / 'config.yaml').read_text())
+        cfg = yaml.safe_load((team.home_of_access('personal', ROOT) / 'config.yaml').read_text())
         owners = cfg.get('platforms', {}).get('slack', {}).get('api_human_users', [])
         if (not re.fullmatch(r'[CDG][A-Z0-9]+', chat_id) or owner not in owners or
                 (thread_ts and not re.fullmatch(r'\d{10}\.\d{6}', thread_ts))):
@@ -319,7 +319,7 @@ def limit_record(fields, *, chat_id, thread_ts, owner):
         from gateway.session_context import get_session_env as env
         from tools.skill_provenance import is_background_review
         profile = (env('HERMES_SESSION_PROFILE', '') or os.environ.get('HERMES_PROFILE', '')).strip()
-        if not team.has_role(profile, 'personal') or is_background_review() or os.environ.get('HERMES_KANBAN_TASK') or any(
+        if not team.has_access(profile, 'personal') or is_background_review() or os.environ.get('HERMES_KANBAN_TASK') or any(
                 str(env(k, '')).strip().lower() not in ('', '0', 'false') for k in ('HERMES_CRON_SESSION', 'HERMES_SINGLE_QUERY_SESSION')):
             raise ValueError(f"Limit records require a human chat with {team.first_with('personal')}")
         platform = env('HERMES_SESSION_PLATFORM', '')
@@ -436,21 +436,21 @@ def program_request(args):
         if settings(requester).get('diagnosis_request',{}).get('enabled') is not True or settings(team.first_with('doctor')).get('diagnosis',{}).get('enabled') is not True:
             raise ValueError('Program diagnosis disabled')
         import hermes_yaml as yaml
-        owners=yaml.safe_load((team.home_of_role('doctor', ROOT)/'config.yaml').read_text()).get('platforms',{}).get('slack',{}).get('api_human_users',[])
+        owners=yaml.safe_load((team.home_of_access('doctor', ROOT)/'config.yaml').read_text()).get('platforms',{}).get('slack',{}).get('api_human_users',[])
         if not owners or not re.fullmatch(r'U[A-Z0-9]+',owners[0]): raise ValueError('Configured owner required')
         with locked():
-            now=time.time();failure_key=values['kind']+':'+(values.get('common_id','')+':'+values['error_type'] if team.has_role(requester, 'work') else values.get('username',''))
+            now=time.time();failure_key=values['kind']+':'+(values.get('common_id','')+':'+values['error_type'] if team.has_access(requester, 'work') else values.get('username',''))
             # Each requester program has its own budget (SNS담당 3/day as before, 업무비서 watcher 5/day).
             rows=[r for r in saved_requests() if r.get('source')=='program' and r['requester_profile']==requester]
             if any(r.get('failure_key')==failure_key and now-r['created_at']<21600 for r in rows): raise ValueError('Same failure: six-hour limit')
             today=datetime.fromtimestamp(now,ZoneInfo('Asia/Seoul')).date()
-            limit=5 if team.has_role(requester, 'work') else 3
+            limit=5 if team.has_access(requester, 'work') else 3
             if sum(datetime.fromtimestamp(r['created_at'],ZoneInfo('Asia/Seoul')).date()==today for r in rows)>=limit: raise ValueError(f'Program daily limit: {limit}')
             expected={'auto_draft_failed':'자동 초안 작업이 정상 결과 또는 규칙에 따른 중단 사유를 게시해야 함',
                       'watch_failing':'감시 프로그램이 인스타그램 DM 조회를 정상 완료해야 함',
                       'work_watch_warning':_owner_text('<<work_name>> 연결 업무 감시가 소유자 확인 없이 연결 원본을 맞춰야 함')}[values['kind']]
             actual=f"{values['kind']}: {values['error_type']}, 실패 {values['failures']}회, 시작 epoch {values['since']}"+(f", common_id {values['common_id']}" if 'common_id' in values else '')
-            channel=CHANNEL if team.has_role(requester, 'customers') else REQUESTERS[requester]['channel']
+            channel=CHANNEL if team.has_access(requester, 'customers') else REQUESTERS[requester]['channel']
             if not channel: raise ValueError('Requester room is not set in the owner vault')
             r={'id':secrets.token_hex(16),'requester_profile':requester,'owner':owners[0],'channel':channel,
                'source':'program','category':'unexpected_tool_error','thread_ts':'','message_ts':'',**values,
@@ -666,7 +666,7 @@ def post_hejo(r, answer, home):
     elif not r.get('thread_ts'):
         skipped = 'request_thread_missing'
     else:
-        role = 'customer_room' if team.has_role(r['requester_profile'], 'customers') else 'work_room'
+        role = 'customer_room' if team.has_access(r['requester_profile'], 'customers') else 'work_room'
         room = D.target(home, role, slack=None)
         if r['channel'] != room:
             skipped = 'not_requester_room'
@@ -701,16 +701,16 @@ def post_hejo(r, answer, home):
 def post(r, answer):
     if r.get('source') == 'limit_report':
         raise ValueError('Limit records never post to Slack')
-    home = team.home_of_role('doctor', ROOT)
+    home = team.home_of_access('doctor', ROOT)
     if D.platform(home) == 'hejo':
         return post_hejo(r, answer, home)
     D.require_slack(home)
     from dotenv import dotenv_values
-    token = dotenv_values(team.home_of_role('doctor', ROOT) / '.env').get('SLACK_BOT_TOKEN')
+    token = dotenv_values(team.home_of_access('doctor', ROOT) / '.env').get('SLACK_BOT_TOKEN')
     if not token:
         raise ValueError(_owner_text('<<doctor_english_name>> Slack token unavailable'))
     import hermes_yaml as yaml
-    cfg = yaml.safe_load((team.home_of_role('doctor', ROOT) / 'config.yaml').read_text())
+    cfg = yaml.safe_load((team.home_of_access('doctor', ROOT) / 'config.yaml').read_text())
     owners = cfg.get('platforms', {}).get('slack', {}).get('api_human_users', [])
     owner = r.get('owner')
     if not owner or owner not in owners:
@@ -806,7 +806,7 @@ def queue_fix(r):
         spec = importlib.util.spec_from_file_location('diagnosis_paseo_autofix', source_path('hermes_team_services.paseo_autofix'))
         autofix = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(autofix)
-        home = team.home_of_role('doctor', ROOT)
+        home = team.home_of_access('doctor', ROOT)
         status = autofix.enqueue_incident(home, r, r['fix_key'], str(path(r['id'])))
         if status in FIX_NOTES:
             text = FIX_NOTES[status].format(key=r['fix_key'])

@@ -162,7 +162,7 @@ def shift_day(value, old, new):
     delta = datetime.fromisoformat(new) - datetime.fromisoformat(old)
     moment = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
     return (moment + delta).isoformat()
-HOME = team.home_of_role('work', Path.home() / '.hermes')
+HOME = team.home_of_access('work', Path.home() / '.hermes')
 
 
 def normalize(value):

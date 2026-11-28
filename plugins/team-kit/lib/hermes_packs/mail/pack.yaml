@@ -11,6 +11,7 @@ safety:
   delete: approval
   permanent_delete: deny
   background_write: deny
+  workspace_commands: host_typed_approval_and_binding
 platforms:
   apple_mail: [darwin]
 settings:
@@ -21,3 +22,7 @@ settings:
 compatibility:
   hosts: [team-delegation]
   registration: host
+tools:
+- gmail_direct
+- google_reauth
+- google_mail_workspace

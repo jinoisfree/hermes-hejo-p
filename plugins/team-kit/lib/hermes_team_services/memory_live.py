@@ -44,7 +44,7 @@ def task_role(tool):
             "learn" if tool in LEARN else None)
 
 
-def _pre_owner(home, learning, session_id, sender_id, user_message):
+def _pre_owner(home, learning, session_id, sender_id, user_message, *, turn_id=None):
     """The current user row may not exist yet. Use the host sender plus current text.
 
     This is context authorization only, never fabricated learning evidence.
@@ -52,9 +52,8 @@ def _pre_owner(home, learning, session_id, sender_id, user_message):
     """
     from gateway.session_context import get_session_env as env
     if env('HERMES_SESSION_PLATFORM', '') == 'hejo':
-        from hermes_owner_chat import current_owner_message_in_session
-        # hejo context waits for the same persisted ingress proof used by its tools.
-        if sender_id != 'owner' or current_owner_message_in_session(home, session_id, env) is None:
+        from hermes_owner_chat import current_owner_message_for_preparation
+        if sender_id != 'owner' or current_owner_message_for_preparation(session_id, env, turn_id=turn_id) is None:
             return False
         try:
             learning.extension('learning_skills').human_context()
@@ -78,17 +77,17 @@ def _pre_owner(home, learning, session_id, sender_id, user_message):
     return row[1] == "dm" and "Slack user <@" not in current.split("\n", 1)[0]
 
 
-def context(home, learning, *, session_id, sender_id="", user_message="", parent_session_id="", **_):
+def context(home, learning, *, session_id, sender_id="", user_message="", parent_session_id="", turn_id="", **_):
     recall = learning.extension("memory_recall")
     settings = recall.options(home)
-    if not settings or parent_session_id or not _pre_owner(home, learning, session_id, sender_id, user_message):
+    if not settings or parent_session_id or not _pre_owner(home, learning, session_id, sender_id, user_message, turn_id=turn_id):
         return ""
     index = recall.snapshot(home, learning)
     parts = []
     if settings.get("live_memory") is True:
         facts = {k: [{"id": r["id"], "text": r["text"]} for r in v] for k, v in index["facts"].items()}
         baseline = None
-        if settings.get('live_memory_delta', team.home_has_role(home, 'work', 'personal')):
+        if settings.get('live_memory_delta', team.home_has_access(home, 'work', 'personal')):
             baseline = learning.extension('memory_delta').snapshot(home, session_id, facts)
         signature = recall.digest([facts, baseline])
         key = (str(Path(home).resolve()), session_id)

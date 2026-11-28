@@ -10,6 +10,7 @@ safety:
   read: [calendar_direct_lookup, google_calendar_color_get]
   host_guarded_write: [calendar_direct_mutation, google_calendar_color_set]
   background_write: host_linked_work_and_zoom_exceptions_only
+  workspace_commands: host_typed_approval_and_binding
 platforms:
   eventkit_calendar: [darwin]
 settings:
@@ -20,3 +21,9 @@ settings:
 compatibility:
   hosts: [team-delegation]
   registration: host
+tools:
+- calendar_direct_lookup
+- calendar_direct_mutation
+- google_calendar_color_get
+- google_calendar_color_set
+- google_calendar_workspace

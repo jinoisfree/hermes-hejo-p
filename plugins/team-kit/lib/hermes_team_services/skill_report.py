@@ -301,7 +301,7 @@ def summarize(home, items):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     # oneshot sets the profile name but also needs that profile's actual home.
-    return validate(module.oneshot(team.home_of_role('sns', root_home(home)), prompt(items), timeout=240), items)
+    return validate(module.oneshot(team.home_of_access('sns', root_home(home)), prompt(items), timeout=240), items)
 
 
 def fallback(item):
@@ -453,7 +453,7 @@ def daily(home, now=None, *, dry_run=False, summarizer=None):
             return 0
         state = prune(load(home), now)
         key = now.date().isoformat()  # Today only: a missed day is not sent late.
-        if merged(home) or team.home_has_role(home, 'customers'):
+        if merged(home) or team.home_has_access(home, 'customers'):
             previous = state['reports'].get(key, {})
             if previous.get('parts') and not previous.get('complete'):
                 deliver(home, state, key)  # Finish an old standalone report without repacking it.

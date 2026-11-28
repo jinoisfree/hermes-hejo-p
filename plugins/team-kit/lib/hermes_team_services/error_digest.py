@@ -253,6 +253,18 @@ def explain(summary):
         return "지난 승인 대기 무시", "시간이 지난 승인 대기 정보를 버리고 평소 담당자 선택 경로로 처리했다는 정상 기록이다. 승인 대상 작업을 실행했다는 뜻은 아니다."
     if "plugin catalog" in message and "tier must be one of" in message:
         return "외부 플러그인 목록 자료 경고", "Hermes 공개 플러그인 목록의 항목 값이 이 버전이 모르는 형식이라 그 항목을 건너뛰었다는 기록이다. 조직원 동작에는 영향이 없다."
+    # 2026-11-23: hejo 문(어댑터)·시스템 알림이 기본 연결을 찾지 못해 보내지 못한 실제 전달 실패.
+    if "hejo_primary_unavailable" in message:
+        return "hejo 대화방 전송 실패", "hejo 대화방으로 보내려던 글이나 시스템 알림을, 기본 hejo 연결을 찾지 못해 보내지 못했다는 기록이다. 실제 전달 실패이며 정상 동작이 아니다. 같은 시각 예약 기록(cron.scheduler)에 대체 전송 결과가 따로 남는지 확인해야 한다."
+    if "[telegram]" in message and (("telegram api ip" in message and "failed" in message)
+                                    or ("sticky telegram path" in message and "failed" in message)
+                                    or ("dual-stack" in message and "failed" in message)
+                                    or "using sticky ipv4 telegram api path" in message):
+        return "텔레그램 연결 재시도", "텔레그램 서버로 가는 한 경로가 실패해 다른 주소·경로로 다시 연결하려 했다는 기록이다. 연결 성공 여부와 메시지 손실 여부는 이 줄만으로 알 수 없다. gateway.log의 텔레그램 연결 기록으로 확인한다."
+    # 2026-11-25: 디스크가 가득 차 예약 처리·상태 저장이 실패한 실제 장애. 'unable to open database file'만으로는 넣지 않는다.
+    if ("no space left on device" in message or "errno 28" in message
+            or "database or disk is full" in message):
+        return "디스크 공간 부족", "디스크가 가득 차 로그 기록·예약 확인·상태 저장이 실패했을 수 있다는 기록이다. 실제 장애이며, 지금 남은 공간과 디스크를 채운 원인은 따로 확인해야 한다."
     if "timed out" in message or "timeouterror" in message:
         return "처리 대기 시간 초과", "정해진 시간 안에 처리가 끝나지 않았다는 기록이다. 결과가 늦게 도착했는지, 끝내 실패했는지는 확인이 필요하다."
     if "missing_scope" in message:
@@ -413,7 +425,7 @@ def main(argv=None, *, root=None, home=None, now=None):
     if args.hours <= 0:
         parser.error("--hours는 양수여야 합니다")
     root = Path(root) if root is not None else Path.home() / ".hermes"
-    home = Path(home) if home is not None else team.home_of_role('doctor', root)
+    home = Path(home) if home is not None else team.home_of_access('doctor', root)
     try:
         result = run(root, home, hours=args.hours, dry_run=args.dry_run, now=now)
     except (OSError, ValueError, TypeError, RuntimeError) as exc:

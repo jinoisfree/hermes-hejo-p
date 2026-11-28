@@ -68,6 +68,15 @@ def config(td):
         cfg = data['plugins']['entries']['team-kit']['settings']['personal_scopes']
         if cfg.get('enabled') is not True:
             raise ValueError('disabled')
+        from hermes_facility import google_connection as employee_google
+        binding = employee_google.lookup(team.root_home(), current(td)) if OWNERS.get(current(td)) == 'personal' else None
+        if binding is not None:
+            cfg['personal'] = dict(cfg['personal'])
+            if binding['account'] is None:
+                cfg['personal'].update(gmail='', connected=False)
+            else:
+                account = employee_google.resolve(team.root_home(), current(td))['account']
+                cfg['personal'].update(gmail=account['email'], connected=True)
         return cfg
     except Exception:
         # An explicitly configured boundary must never fall back to the former unrestricted executor.
@@ -135,7 +144,7 @@ def role_problem(td, name, args):
         if action in {'labels', 'filter_list', 'label_create', 'label_apply', 'filter_create', 'filter_delete', 'mail_organize', 'inbox_restore'} and background(td):
             return 'PERSONAL_SCOPE_BACKGROUND_REFUSED: 예약·배경에서 라벨·필터 호출은 허용되지 않는다.'
         if action in {'lookup', 'read', 'thread', 'download', 'accounts', 'ack', 'labels', 'filter_list'}:
-            if background(td) and not (team.has_role(current(td), 'work') and target == 'company'
+            if background(td) and not (team.has_access(current(td), 'work') and target == 'company'
                     and action in {'lookup', 'read', 'thread', 'ack'}
                     and (td.get_session_env('HERMES_CRON_SESSION', '') or os.environ.get('HERMES_CRON_SESSION'))
                     and not any(td.get_session_env(f, '') or os.environ.get(f) for f in FLAGS[1:])):
@@ -342,7 +351,7 @@ def install(td):
             if error:raise ValueError(error)
             for op in operations:
                 payload = {'action': op['action'], **op['arguments']}
-                if op['domain'] == 'calendar' and team.has_role(current(td), 'personal'):
+                if op['domain'] == 'calendar' and team.has_access(current(td), 'personal'):
                     checked = google_calendar.preflight(td, payload, context)[3]
                 else:
                     checked = authorize_mutation(td, op['domain'], payload, context)
@@ -367,7 +376,7 @@ def install(td):
                         if original.__name__ == '_google_calendar_color_get':
                             return google_calendar.color(td, args, context, write=False)
                         if (args.get('backend') == 'google' or args.get('account') in {'all',cfg['personal']['gmail']}
-                                or (team.has_role(current(td), 'personal') and args.get('backend') != 'eventkit')):
+                                or (team.has_access(current(td), 'personal') and args.get('backend') != 'eventkit')):
                             return google_calendar.lookup(td, args, context)
                     except Exception as exc:
                         return td._error(str(exc) if isinstance(exc, ValueError) else 'GOOGLE_CALENDAR_API_FAILED', mutation_calls=0)
@@ -395,9 +404,14 @@ def install(td):
 
 
 def token_home(td, root):
+    from hermes_facility import google_connection as employee_google
+    if OWNERS.get(current(td)) == 'personal' and employee_google.lookup(root, current(td)) is not None:
+        account = employee_google.resolve(root, current(td))['account']
+        if MAIL_ACCOUNT.get() == account['email'] and OWNERS.get(current(td)) == 'personal':
+            return team.home_of(current(td), root)
     cfg = config(td)
     if cfg is not None and not cfg.get('invalid') and MAIL_ACCOUNT.get() == cfg['personal']['gmail']:
-        return team.home_of_role('personal', Path(root))
+        return team.home_of_access('personal', Path(root))
     return Path(root)
 
 
@@ -405,7 +419,12 @@ def install_mail(td):
     original = td._gmail_direct
     @wraps(original)
     def mail(args, runner=None, mail_runner=None, **context):
-        if td._PLUGIN_CONTEXT and td._PLUGIN_CONTEXT.get_config('gmail',{}).get('enabled') is False:
+        from hermes_facility import google_connection as employee_google
+        try:
+            converted = OWNERS.get(current(td)) == 'personal' and employee_google.lookup(team.root_home(), current(td)) is not None
+            if converted: employee_google.resolve(team.root_home(), current(td))
+        except (ValueError, OSError): return td._error('PERSONAL_ACCOUNT_NOT_CONNECTED')
+        if not converted and td._PLUGIN_CONTEXT and td._PLUGIN_CONTEXT.get_config('gmail',{}).get('enabled') is False:
             return td._error('GOOGLE_DISABLED')
         context = {**context, 'runner': runner, 'mail_runner': mail_runner}
         cfg = config(td)
@@ -430,10 +449,13 @@ def install_mail(td):
                 return original({**args, 'account': selected}, **context)
             root = td._gmail_root()
             home = token_home(td, root)
-            if not (home / 'google_token.json').is_file():
+            if not converted and not (home / 'google_token.json').is_file():
                 raise ValueError(PERSONAL_DISCONNECTED if selected == cfg['personal']['gmail'] else 'GMAIL_NOT_CONNECTED')
             # Check the actual mailbox, never the requested From/account string alone.
-            _, service = td.gmail_watch.gmail_client(root, token_home=home)
+            if converted:
+                _, service = td.gmail_watch.gmail_client(root, token_home=home, profile=current(td))
+            else:
+                _, service = td.gmail_watch.gmail_client(root, token_home=home)
             if td.gmail_watch.mailbox_address(service) != selected:
                 raise ValueError('PERSONAL_SCOPE_MAIL_ACCOUNT_MISMATCH: 연결된 편지함이 지정 계정과 다르다.')
             return original({**args, 'account': selected}, **context)

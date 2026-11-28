@@ -340,6 +340,17 @@ def run_check(root, context, *, opener, runner, clock, record, permission_judge,
     """context: connections.ConnectionContext for one existing, enabled connection."""
     service, home = context.row['service'], context.home
     if service == 'google':
+        if context.row.get('scope') == 'personal':
+            from hermes_facility import google_connection as employee_google
+            try:
+                binding = employee_google.lookup(root, context.profile)
+                if binding is not None:
+                    if binding['account'] is None:
+                        return 'not_connected', 'NOT_CONNECTED', 'employee_binding'
+                    return employee_google.probe(root, context.profile)
+            except Exception:
+                # No raw SDK error, account, credentials or shared-token retry.
+                return 'not_connected', 'CONNECTION_INVALID', 'employee_binding'
         return check_google(root, context.row['scope'], runner)
     if service == 'notion':
         return check_notion(home, opener)

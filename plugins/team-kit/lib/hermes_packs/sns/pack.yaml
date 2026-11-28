@@ -23,3 +23,7 @@ settings:
 compatibility:
   hosts: [team-kit, team-delegation]
   registration: host
+tools:
+  - x_posts
+  - media_save
+core_toolsets: []

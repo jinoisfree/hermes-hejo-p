@@ -24,12 +24,32 @@ def selection(td, args, *, write=False):
     if scope=='personal' and not cfg[scope].get('connected'):
         raise ValueError(td.personal_scopes.PERSONAL_DISCONNECTED)
     root = td._gmail_root()
-    home = team.home_of_role('personal', Path(root)) if scope=='personal' else Path(root)
+    home = team.home_of_access('personal', Path(root)) if scope=='personal' else Path(root)
+    if scope == 'personal':
+        from hermes_facility import google_connection as employee_google
+        profile = td.personal_scopes.current(td)
+        if employee_google.lookup(root, profile) is not None:
+            employee_google.resolve(root, profile)
+            home = team.home_of(profile, root)
     return cfg,scope,account,home
 
 
 def service(td, args, *, write=False, factory=None):
     cfg,scope,account,home=selection(td,args,write=write)
+    if scope == 'personal':
+        from hermes_facility import google_connection as employee_google
+        from hermes_facility.google_connection_sdk import BoundAPI
+        root, profile = td._gmail_root(), td.personal_scopes.current(td)
+        if employee_google.lookup(root, profile) is not None:
+            binding = employee_google.resolve(root, profile)
+            if not {EVENTS, CALENDARS}.issubset(set(binding['credentials'].get('scopes') or [])):
+                raise ValueError('PERSONAL_CALENDAR_CONSENT_REQUIRED')
+            adapted = (lambda kind, version, **kw: factory(kind, version)) if factory else None
+            calendar = BoundAPI(root, profile, binding['account']['binding_id'], 'calendar', 'v3', factory=adapted)
+            primary = calendar.calendarList().get(calendarId='primary').execute()
+            if primary.get('id', '').casefold() != account or primary.get('accessRole') != 'owner':
+                raise ValueError('GOOGLE_CALENDAR_ACCOUNT_MISMATCH')
+            return calendar, account, primary
     token=home/'google_token.json'
     needed={EVENTS,CALENDARS}
     if not token.is_file():raise ValueError(td.personal_scopes.PERSONAL_DISCONNECTED if scope=='personal' else 'COMPANY_CALENDAR_CONSENT_REQUIRED')
@@ -113,6 +133,7 @@ def preflight(td,args,context):
         if not identifier.startswith('google:') or not re.fullmatch('[A-Za-z0-9_-]+',identifier[7:]):
             raise ValueError('GOOGLE_EVENT_ID_REQUIRED: API 조회의 google: ID를 사용한다.')
         before=api.events().get(calendarId=cid,eventId=identifier[7:]).execute()
+        if '_workspace_before' in args and before != args['_workspace_before']: raise ValueError('GOOGLE_EVENT_ORIGINAL_CHANGED')
         row=event_row(before,account)
         # Prevent another occurrence or changed event being edited from an old preview.
         if args.get('expected_title')!=row['title'] or args.get('expected_start')!=row['start']:
@@ -137,6 +158,8 @@ def mutation(td,args,context):
     for source,target in [('title','summary'),('location','location'),('notes','description')]:
         if source in args:body[target]=args[source]
         if args.get('clear_'+source):body[target]=''
+    if args.get('attendees'):
+        body['attendees'] = [{'email': value.strip()} for value in args['attendees'].split(',') if value.strip()]
     for key in ('start','end'):
         if key in args:
             moment=args[key]

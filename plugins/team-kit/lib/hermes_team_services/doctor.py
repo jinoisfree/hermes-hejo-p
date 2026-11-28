@@ -193,17 +193,31 @@ def credential_keys(path, required):
 
 
 def check_credentials(root):
-    google = {"token", "refresh_token", "client_id", "client_secret", "token_uri"}
-    cases = [(root / "google_token.json", google),
-             (team.home_of_role('personal', root) / "google_token.json", google),
+    google_keys = {"token", "refresh_token", "client_id", "client_secret", "token_uri"}
+    from hermes_facility import google_connection as google
+    cases = [(root / "google_token.json", google_keys),
              (root / "auth.json", {"version", "credential_pool", "providers"})]
     valid = 0
     for path, keys in cases:
+        try: valid += credential_keys(path, keys)
+        except (ValueError, OSError): pass
+    total = len(cases)
+    for profile in team.agents_with('personal'):
+        total += 1
         try:
-            valid += credential_keys(path, keys)
-        except (ValueError, OSError):
-            pass
-    return item("credentials", valid == 3, f"자격 파일 JSON·필수 키 이름 확인 {valid}/3 (값·유효성·만료 여부는 출력하지 않음)")
+            row = google.lookup(root, profile)
+            home = root if profile == 'default' else root / 'profiles' / profile
+            if row is None:
+                valid += credential_keys(home / 'google_token.json', google_keys)
+            elif row['account'] is None:
+                # A disconnected employee needs no credentials. Orphaned envelopes
+                # are broken state; diagnostics never repair or refresh them.
+                valid += not (home / 'hejo/google-token.json').exists()
+            else:
+                value = google.resolve(root, profile)
+                valid += (google_keys - {'token_uri'}) <= value['credentials'].keys()
+        except (ValueError, OSError): pass
+    return item("credentials", valid == total, f"자격 파일 JSON·필수 키 이름 확인 {valid}/{total} (값·유효성·만료 여부는 출력하지 않음)")
 
 
 def parse_time(value):
@@ -441,7 +455,7 @@ def main(argv=None, *, root=None, home=None):
     parser.add_argument("--dry-run", action="store_true", help="출력만 확인; Slack·상태 저장 없음")
     args = parser.parse_args(argv)
     root = Path(root) if root else Path.home() / ".hermes"
-    home = Path(home) if home else team.home_of_role('doctor', root)
+    home = Path(home) if home else team.home_of_access('doctor', root)
     document = _repository() / "백그라운드-작업-목록.md"
     try:
         result, text = run(root, home, Path.home() / "Library/LaunchAgents", document, dry_run=args.dry_run)

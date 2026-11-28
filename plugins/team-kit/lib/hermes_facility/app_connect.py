@@ -426,17 +426,15 @@ def transact(root, profile, bundle, action, config, app_values, clock, app=None)
     agent['apps'] = bundles
     stored = deepcopy(old_values)
     if action == 'connect': stored[bundle] = {k: deepcopy(v) for k, v in app_values.items() if not k.startswith('_')}
-    packs = []
     table = registry.capabilities(bundles,config,stored)
     if app is not None and bundle not in table:table[bundle]=app
-    for b in bundles:
-        route = table.get(b, {}).get('route', 'sdef')
-        packs.extend(table.get(b, {}).get('packs', ['mac-apps'] if route == 'sdef' else []))
-    config_body = assemble_config(config_path.read_bytes() if config_path.exists() else b'',
-        packs=list(dict.fromkeys(packs)), plugins=['team-kit', 'team-delegation'],
-        app_settings=registry.derived_settings(config, bundles, stored))
     vault_path = checked_path(root, 'owner/vault.yaml')
     vault = yaml_load(vault_path.read_bytes()) if vault_path.exists() else {}
+    from hermes_facility.google_connection import _entry as google_entry
+    config_body = assemble_config(config_path.read_bytes() if config_path.exists() else b'',
+        plugins=['team-kit', 'team-delegation'],
+        app_settings=registry.derived_settings(config, bundles, stored),
+        google_binding_present=google_entry(vault, profile) is not None)
     draft=read_record(record_path(home,bundle),clock)
     staged=_input_scope(root,home,profile,bundle,record_path(home,bundle),draft) if draft.get('phase')=='choosing' else None
     originals={}
@@ -575,7 +573,7 @@ def run(root, action, profile, bundle, *, account=None, scopes=None, default=Non
         if change:selected['_change']=True
         reuse_saved=action=='connect' and record.get('action')=='disconnect' and values is None and account is None
         result = response(profile,bundle,steps_from(record if pending else dict(service=app.get('service'),done=selected.get('setup_done',[]))))
-        result['role_hint']=registry.role_hint(root,profile)
+        result['role_hint']=registry.access_hint(root,profile)
         if action == 'connect' and not pending:
             supplied=values is not None or account is not None and app.get('scope')=='mail_accounts'
             def checkpoint():

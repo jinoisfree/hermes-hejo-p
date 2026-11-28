@@ -247,8 +247,20 @@ def poll(home: Path, fetch, account: str = "", *, mailbox: str = "", source: str
     return {"wakeAgent": bool(pending), "items": pending}
 
 
-def gmail_client(root: Path, *, token_home: Path | None = None):
+def gmail_client(root: Path, *, token_home: Path | None = None, profile=None, binding_id=None, factory=None):
     """Reuse the root Hermes OAuth client; callers keep this same client after checking identity."""
+    from hermes_facility import team_registry as team, google_connection as google
+    from hermes_facility.google_connection_sdk import BoundAPI
+    explicit = profile is not None or binding_id is not None
+    if profile is None and token_home is not None and Path(token_home).parent.name == 'profiles':
+        profile = team.profile_of_home(token_home)
+    if profile is not None and google.lookup(root, profile) is not None:
+        # No request-supplied token path participates in the converted branch.
+        account = google.resolve(root, profile)['account']
+        if binding_id is not None and binding_id != account['binding_id']: raise ValueError('ACCOUNT_CHANGED')
+        from hermes_packs.mail import google_workspace as api
+        return api, BoundAPI(root, profile, account['binding_id'], 'gmail', 'v1', factory=factory)
+    if explicit: raise ValueError('ACCOUNT_CHANGED')
     script = root / "hermes-agent/skills/productivity/google-workspace/scripts/google_api.py"
     spec = importlib.util.spec_from_file_location("mail_watch_google_api", script)
     api = importlib.util.module_from_spec(spec)

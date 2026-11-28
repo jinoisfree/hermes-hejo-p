@@ -28,7 +28,8 @@
           "calendar_direct_mutation",
           "google_calendar_color_set"
         ],
-        "background_write": "host_linked_work_and_zoom_exceptions_only"
+        "background_write": "host_linked_work_and_zoom_exceptions_only",
+        "workspace_commands": "host_typed_approval_and_binding"
       },
       "platforms": {
         "eventkit_calendar": [
@@ -52,7 +53,62 @@
         "calendar_direct_lookup",
         "calendar_direct_mutation",
         "google_calendar_color_get",
-        "google_calendar_color_set"
+        "google_calendar_color_set",
+        "google_calendar_workspace"
+      ]
+    },
+    "cctv": {
+      "schema_version": 1,
+      "id": "cctv",
+      "entrypoint": "hermes_packs.cctv",
+      "requires": {
+        "packs": [],
+        "services": [
+          "role_roster",
+          "owner_vault",
+          "session_authority",
+          "reply_buttons",
+          "slack_report",
+          "proposal_decisions"
+        ]
+      },
+      "safety": {
+        "tools": "owner_chat_only",
+        "capture": "remote_session_window_only",
+        "credentials": "never_entered_or_accepted",
+        "situation_record": "owner_button_through_facility_only",
+        "reconnect": "owner_button_through_facility_only",
+        "relive": "owner_policy_auto_within_connected_session_only",
+        "input": "exact_desktop_icon_double_then_zero_tabs_plus_then_path_disclosure_max3_then_channel_right_then_exact_live_left_or_escape_only",
+        "focus": "wakeup_context_only_restore_previous_app_in_finally",
+        "background_write": "capture_reading_owner_room_post_locker_state_and_policy_relive_only",
+        "preserve": [
+          "customer_isolation",
+          "button_labels"
+        ]
+      },
+      "platforms": {
+        "window_capture": [
+          "darwin"
+        ]
+      },
+      "settings": {
+        "cctv_watch": {
+          "type": "object",
+          "default": {},
+          "private": true
+        }
+      },
+      "compatibility": {
+        "hosts": [
+          "team-kit"
+        ],
+        "registration": "host"
+      },
+      "tools": [
+        "cctv_reference",
+        "cctv_now",
+        "cctv_zoom"
       ]
     },
     "diagnosis": {
@@ -123,6 +179,43 @@
         "diagnosis_shell_read"
       ]
     },
+    "ego-browser": {
+      "schema_version": 1,
+      "id": "ego-browser",
+      "entrypoint": "hermes_packs.ego_browser",
+      "requires": {
+        "packs": [],
+        "services": [
+          "role_roster",
+          "owner_vault",
+          "account_scope",
+          "tool_approval"
+        ],
+        "optional_accounts": []
+      },
+      "safety": {
+        "read": "immediate",
+        "reversible_write": "journal_then_report",
+        "delete": "approval",
+        "external_action": "approval",
+        "background_write": "deny"
+      },
+      "platforms": {
+        "only": [
+          "darwin"
+        ]
+      },
+      "settings": {},
+      "compatibility": {
+        "hosts": [
+          "team-kit"
+        ],
+        "registration": "host"
+      },
+      "tools": [
+        "ego_browser"
+      ]
+    },
     "files-docs": {
       "schema_version": 1,
       "id": "files-docs",
@@ -169,7 +262,8 @@
           "file_link"
         ],
         "approval_policy": "host",
-        "background_write": "deny"
+        "background_write": "deny",
+        "workspace_commands": "host_typed_approval_and_binding"
       },
       "platforms": {
         "file_trash": [
@@ -209,7 +303,8 @@
         "doc_fill",
         "doc_read",
         "pdf_render",
-        "folder_scan"
+        "folder_scan",
+        "google_files_workspace"
       ]
     },
     "linked-work": {
@@ -276,6 +371,45 @@
         "personal_work_rollback"
       ]
     },
+    "mac-apps": {
+      "schema_version": 1,
+      "id": "mac-apps",
+      "entrypoint": "hermes_packs.mac_apps",
+      "requires": {
+        "packs": [],
+        "services": [
+          "role_roster",
+          "owner_vault",
+          "account_scope",
+          "tool_approval"
+        ],
+        "optional_accounts": []
+      },
+      "safety": {
+        "read": "immediate",
+        "reversible_write": "journal_then_report",
+        "delete": "approval",
+        "external_action": "approval",
+        "background_write": "deny",
+        "workspace_commands": "host_typed_approval_and_binding"
+      },
+      "platforms": {
+        "only": [
+          "darwin"
+        ]
+      },
+      "settings": {},
+      "compatibility": {
+        "hosts": [
+          "team-kit"
+        ],
+        "registration": "host"
+      },
+      "tools": [
+        "mac_app",
+        "google_contacts_workspace"
+      ]
+    },
     "mail": {
       "schema_version": 1,
       "id": "mail",
@@ -300,7 +434,8 @@
         "send": "approval",
         "delete": "approval",
         "permanent_delete": "deny",
-        "background_write": "deny"
+        "background_write": "deny",
+        "workspace_commands": "host_typed_approval_and_binding"
       },
       "platforms": {
         "apple_mail": [
@@ -322,7 +457,8 @@
       },
       "tools": [
         "gmail_direct",
-        "google_reauth"
+        "google_reauth",
+        "google_mail_workspace"
       ]
     },
     "native-tools": {
@@ -530,134 +666,8 @@
       "tools": [
         "x_posts",
         "media_save"
-      ]
-    },
-    "mac-apps": {
-      "schema_version": 1,
-      "id": "mac-apps",
-      "entrypoint": "hermes_packs.mac_apps",
-      "requires": {
-        "packs": [],
-        "services": [
-          "role_roster",
-          "owner_vault",
-          "account_scope",
-          "tool_approval"
-        ],
-        "optional_accounts": []
-      },
-      "safety": {
-        "read": "immediate",
-        "reversible_write": "journal_then_report",
-        "delete": "approval",
-        "external_action": "approval",
-        "background_write": "deny"
-      },
-      "platforms": {
-        "only": [
-          "darwin"
-        ]
-      },
-      "settings": {},
-      "compatibility": {
-        "hosts": [
-          "team-kit"
-        ],
-        "registration": "host"
-      },
-      "tools": [
-        "mac_app"
-      ]
-    },
-    "ego-browser": {
-      "schema_version": 1,
-      "id": "ego-browser",
-      "entrypoint": "hermes_packs.ego_browser",
-      "requires": {
-        "packs": [],
-        "services": [
-          "role_roster",
-          "owner_vault",
-          "account_scope",
-          "tool_approval"
-        ],
-        "optional_accounts": []
-      },
-      "safety": {
-        "read": "immediate",
-        "reversible_write": "journal_then_report",
-        "delete": "approval",
-        "external_action": "approval",
-        "background_write": "deny"
-      },
-      "platforms": {
-        "only": [
-          "darwin"
-        ]
-      },
-      "settings": {},
-      "compatibility": {
-        "hosts": [
-          "team-kit"
-        ],
-        "registration": "host"
-      },
-      "tools": [
-        "ego_browser"
-      ]
-    },
-    "cctv": {
-      "schema_version": 1,
-      "id": "cctv",
-      "entrypoint": "hermes_packs.cctv",
-      "requires": {
-        "packs": [],
-        "services": [
-          "role_roster",
-          "owner_vault",
-          "session_authority",
-          "reply_buttons",
-          "slack_report",
-          "proposal_decisions"
-        ]
-      },
-      "safety": {
-        "tools": "owner_chat_only",
-        "capture": "remote_session_window_only",
-        "credentials": "never_entered_or_accepted",
-        "situation_record": "owner_button_through_facility_only",
-        "reconnect": "owner_button_through_facility_only",
-        "background_write": "capture_reading_owner_room_post_locker_state_and_policy_relive_only",
-        "preserve": [
-          "customer_isolation",
-          "button_labels"
-        ],
-        "relive": "owner_policy_auto_within_connected_session_only",
-        "input": "exact_desktop_icon_double_then_zero_tabs_plus_then_path_disclosure_max3_then_channel_right_then_exact_live_left_or_escape_only",
-        "focus": "wakeup_context_only_restore_previous_app_in_finally"
-      },
-      "platforms": {
-        "window_capture": [
-          "darwin"
-        ]
-      },
-      "settings": {
-        "cctv_watch": {
-          "type": "object",
-          "default": {},
-          "private": true
-        }
-      },
-      "compatibility": {
-        "hosts": [
-          "team-kit"
-        ],
-        "registration": "host"
-      },
-      "tools": [
-        "cctv_reference",
-        "cctv_now"
-      ]
+      ],
+      "core_toolsets": []
     }
   }
 }

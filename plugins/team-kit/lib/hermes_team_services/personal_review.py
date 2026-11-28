@@ -9,6 +9,7 @@ if _owner_library not in _owner_sys.path:
 from hermes_facility.owner_text import render as _owner_text
 
 from datetime import datetime
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -117,7 +118,21 @@ def mail(home, args):
     from pm.environments import project_python
     cfg = yaml.safe_load((home / 'config.yaml').read_text())
     from hermes_facility.connections import service_enabled
-    if not service_enabled(cfg,'google'):raise ValueError('GOOGLE_DISABLED')
+    from hermes_facility import google_connection as google
+    root = home.parent.parent if home.parent.name == 'profiles' else home
+    profile = team.profile_of_home(home)
+    converted = team.has_access(profile, 'personal') and google.lookup(root, profile) is not None
+    if not converted and not service_enabled(cfg,'google'):raise ValueError('GOOGLE_DISABLED')
+    if converted:
+        binding = google.resolve(root, profile)['account']
+        if args.get('account', binding['email']).casefold() != binding['email'].casefold(): raise ValueError('WRONG_OWNER')
+        payload = {'root': str(root), 'profile': profile, 'binding_id': binding['binding_id'],
+                   'account': binding['email'], 'args': {k:v for k,v in args.items() if k!='account'}}
+        proc = subprocess.run([str(project_python(root / 'hermes-agent')), str(Path(__file__).with_name('mail_waiting_worker.py'))],
+            input=json.dumps(payload), capture_output=True, text=True, timeout=120,
+            env={**os.environ, 'HERMES_HOME': str(home)})
+        if proc.returncode: raise ValueError('mail_waiting_failed_account_or_connection')
+        return json.loads(proc.stdout)
     account = cfg.get('plugins', {}).get('entries', {}).get('team-delegation', {}).get('settings', {}).get('gmail', {}).get('account')
     account=args.get('account') or account
     if not account: raise ValueError('gmail_account_not_configured')
@@ -128,13 +143,13 @@ def mail(home, args):
     if scope_path:
         shared=yaml.safe_load(Path(scope_path).read_text())['plugins']['entries']['team-kit']['settings']['personal_scopes']
         # Each secretary reads only its own scope's mailbox (2026-10-18 사용자 결정), like gmail_direct.
-        own='personal' if team.home_has_role(home,'personal') else 'company' if team.home_has_role(home,'work') else None
+        own='personal' if team.home_has_access(home,'personal') else 'company' if team.home_has_access(home,'work') else None
         if own and str(account).casefold()!=str(shared[own]['gmail']).casefold():
             raise ValueError("PERSONAL_SCOPE_WRONG_OWNER: "+(_owner_text("개인 메일은 <<personal_name>> 담당(멘션으로 요청)") if own=='company' else _owner_text('회사 메일은 <<work_name>> 담당이다.'))
                              +_owner_text(" <<owner_label_lower>>-world 스레드면 거부로 끝내지 말고 team_project plan(profile=담당 비서) 후 dispatch(task_id, tool='mail_waiting')로 바로 넘긴다."))
         if account==shared['personal']['gmail']:
             if not shared['personal'].get('connected'):raise ValueError('PERSONAL_ACCOUNT_NOT_CONNECTED: 개인 계정 연결 전')
-            token_home=team.home_of_role('personal', root)
+            token_home=team.home_of_access('personal', root)
         elif account!=shared['company']['gmail']:raise ValueError('gmail_account_not_configured')
     proc = subprocess.run([str(project_python(root / 'hermes-agent')), str(Path(__file__).with_name('mail_waiting_worker.py'))],
         input=json.dumps({'root': str(root), 'account': account, 'args': args, 'token_home':str(token_home)}), capture_output=True, text=True, timeout=120)

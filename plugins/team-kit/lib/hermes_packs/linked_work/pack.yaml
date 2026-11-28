@@ -19,3 +19,15 @@ compatibility:
   hosts: [team-delegation, team-kit]
   registration: host
   entrypoints: [notion_completion_sync.py, common_work_links.py]
+tools:
+  - common_work_create
+  - common_work_get
+  - common_work_link
+  - common_work_complete
+  - knowledge_ref_link
+  - knowledge_ref_get
+  - knowledge_ref_unlink
+  - mail_work
+  - linked_work_read
+  - personal_work_bundle
+  - personal_work_rollback

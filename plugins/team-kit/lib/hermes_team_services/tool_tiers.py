@@ -25,6 +25,7 @@ import sys as _atomic_sys
 if str(_AtomicPath(__file__).resolve().parents[1]) not in _atomic_sys.path:
     _atomic_sys.path.insert(0, str(_AtomicPath(__file__).resolve().parents[1]))
 from hermes_facility import atomic as _atomic
+from hermes_governance.tool_scope import request_format
 
 
 def settings(home):
@@ -162,10 +163,7 @@ def request(home, payload, *, session_id='', **context):
                 + '\n'.join(snap['rows'][n] for n in sorted(rare)))
             # Codex Responses 요청의 tools는 {type,name,parameters} 평면 형식이다. 거기에 chat 형식(function 래퍼)을 섞으면
             # 본체가 'tools[n] is missing a valid name'으로 요청을 거절한다(2026-10-31 업무비서 메일 알림 GPT 대체 실패).
-            if incoming and all('function' not in s for s in incoming):
-                f = bridge['function']
-                bridge = {'type': 'function', 'name': f['name'], 'description': f.get('description', ''), 'strict': False,
-                          'parameters': f.get('parameters', {'type': 'object', 'properties': {}})}
+            bridge = request_format(bridge, incoming)
             kept = [s for s in kept if fn(s)['name']!='tool_call'] + [bridge]
     result = dict(payload);result['tools']=kept
     return {'request':result,'source':'team-kit.tool_tiers','reason':'session-frozen display only'}

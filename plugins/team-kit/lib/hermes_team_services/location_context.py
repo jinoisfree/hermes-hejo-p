@@ -73,7 +73,7 @@ SYNCING = "새 위치 기록이 동기화 중일 수 있다. 위치를 추측하
 
 def enabled(home, learning):
     home = Path(home)
-    if not team.home_has_role(home, 'personal') or home.parent.name != "profiles":
+    if not team.home_has_access(home, 'personal') or home.parent.name != "profiles":
         return {}
     cfg = learning.extension("memory_recall").config(home).get("location", {})
     return cfg if isinstance(cfg, dict) and cfg.get("enabled") is True else {}

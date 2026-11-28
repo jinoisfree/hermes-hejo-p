@@ -478,7 +478,7 @@ def main(argv=None, *, root=None, home=None, now=None):
     parser.add_argument('--dry-run', action='store_true', help='표본으로 감지만 확인한다(증거·재시작·알림·상태 쓰기 없음)')
     args = parser.parse_args(argv)
     root = Path(root) if root is not None else team_registry.root_home()
-    home = Path(home) if home is not None else team_registry.home_of_role('doctor', root)
+    home = Path(home) if home is not None else team_registry.home_of_access('doctor', root)
     try:
         return run(root, home, dry_run=args.dry_run, now=now)
     except (OSError, ValueError, TypeError, RuntimeError) as exc:

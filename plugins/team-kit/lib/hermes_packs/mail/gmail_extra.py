@@ -35,6 +35,10 @@ FILTER_SCOPE = "https://www.googleapis.com/auth/gmail.settings.basic"
 
 
 def token_scopes(request):
+    if 'profile' in request:
+        from hermes_facility import google_connection as google
+        with google.access(team.root_home(), request['profile'], binding_id=request['binding_id']) as value:
+            return set(value['credentials'].get('scopes') or [])
     home = Path(request.get("token_home") or request.get("root") or
                 os.environ.get("HERMES_HOME", "~/.hermes")).expanduser()
     try:
@@ -45,7 +49,10 @@ def token_scopes(request):
 
 
 def scope_failure(request, code="GMAIL_SCOPE_MISSING:gmail.settings.basic"):
-    personal = team.home_has_role(request.get("token_home") or "", "personal")
+    if 'profile' in request:
+        return {'ok': False, 'status': 'failed', 'stage': 'scope_preflight', 'failed_stage': 'scope_preflight',
+                'mutation_calls': 0, 'error': code, 'owner_action': '앱에서 이 직원의 Google 개인 권한을 다시 연결한 뒤 원래 작업을 확인해 주세요.'}
+    personal = team.home_has_access(request.get("token_home") or "", "personal")
     account = "personal" if personal else "company"
     action = ("소유자가 ~/.hermes/bin/hermes-personal-google-auth --account personal --login 실행"
               if personal else "google_reauth(action=start)로 재인증 링크 받기")
@@ -289,7 +296,7 @@ def inbox_restore(service, request: dict) -> dict:
 
 def filter_create(service, request: dict) -> dict:
     # Build the action ourselves. Reject hidden/raw action fields even outside schema validation.
-    if set(request) - {"op", "root", "token_home", "criteria", "label_id", "skip_inbox", "mark_read"}:
+    if set(request) - {"profile", "binding_id", "google_binding_id", "op", "root", "token_home", "criteria", "label_id", "skip_inbox", "mark_read"}:
         raise ExtraError("GMAIL_FILTER_ACTION_REFUSED")
     gmail_rules.validate_operation("filter_create", request)
     if FILTER_SCOPE not in token_scopes(request):
@@ -326,7 +333,7 @@ def organize(service, request: dict, *, prepared=None, report=None) -> dict:
     results, mutation_calls, index, stage, error_op = [], 0, None, "validation", "organize"
     deleted_filters, restored, failed_filter_id, failed_restore = [], [], None, None
     try:
-        if set(request) - {"op", "root", "token_home", "rules", "delete_filter_ids", "restore_inbox_queries"}:
+        if set(request) - {"profile", "binding_id", "google_binding_id", "op", "root", "token_home", "rules", "delete_filter_ids", "restore_inbox_queries"}:
             raise ExtraError("GMAIL_FILTER_ACTION_REFUSED")
         gmail_rules.validate_operation("mail_organize", request)
         rules = request.get("rules", [])
@@ -544,7 +551,7 @@ def full_outgoing(service, request):
 def full_preview(service, request):
     """Read-only, bounded snapshot used by the native approval screen."""
     from hermes_packs.mail import full_mail_tools,gmail_state
-    full_mail_tools.validate({k: v for k, v in request.items() if k not in {'root', 'token_home', 'op'}}, False)
+    full_mail_tools.validate({k: v for k, v in request.items() if k not in {'root', 'token_home', 'op', 'profile', 'binding_id', 'google_binding_id'}}, False)
     try:
         full_scope_check(request)
     except ExtraError as exc:
@@ -587,7 +594,7 @@ def full_preview(service, request):
 def full_write(service, request, report=None):
     """Execute the approved snapshot once; an uncertain write is never retried."""
     from hermes_packs.mail import full_mail_tools,gmail_state
-    full_mail_tools.validate({k: v for k, v in request.items() if k not in {'root', 'token_home', 'op', '_snapshot'}}, False)
+    full_mail_tools.validate({k: v for k, v in request.items() if k not in {'root', 'token_home', 'op', 'profile', 'binding_id', 'google_binding_id', '_snapshot'}}, False)
     try:
         full_scope_check(request)
     except ExtraError as exc:
@@ -717,10 +724,13 @@ def main() -> int:
     operation = ""
     try:
         request = json.loads(sys.stdin.read())
-        root = Path(request["root"])
+        root = team.root_home() if 'profile' in request else Path(request["root"])
         sys.path.insert(0, str(root / "hermes-agent"))
         from hermes_packs.mail import gmail_watch
-        api, service = gmail_watch.gmail_client(root, token_home=Path(request["token_home"])) if request.get("token_home") else gmail_watch.gmail_client(root)
+        if 'profile' in request:
+            api, service = gmail_watch.gmail_client(root, profile=request['profile'], binding_id=request['binding_id'])
+        else:
+            api, service = gmail_watch.gmail_client(root, token_home=Path(request["token_home"])) if request.get("token_home") else gmail_watch.gmail_client(root)
         operation = request["op"]
         if operation == 'full_preview':
             answer = full_preview(service, request)

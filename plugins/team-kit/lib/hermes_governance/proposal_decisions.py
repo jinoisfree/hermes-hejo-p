@@ -367,6 +367,9 @@ def owns(home, event, *, fetch_parent=thread_parent_text):
 
 
 async def dispatch(home, event, gateway, *, clock=None, fetch_parent=thread_parent_text):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     if getattr(event, '_proposal_handled', False) or getattr(event, 'internal', False):
         return None
     source = getattr(event, 'source', None)

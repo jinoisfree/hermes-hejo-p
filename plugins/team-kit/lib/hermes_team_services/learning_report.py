@@ -711,7 +711,7 @@ def daily(home, now=None, *, dry_run=False, day=None):
                                          "parts": []}
                 if target == now.date() - timedelta(days=1):
                     state["reports"][key]["skills"] = skill_section(home, now, items)
-                    if team.home_has_role(home, 'doctor'):
+                    if team.home_has_access(home, 'doctor'):
                         channel = learning.report_channel(home)
                         state['reports'][key]['appendices'] = learning.extension('morning_queue').learning_appendices(home, channel)
                     try:

@@ -6,7 +6,13 @@ import json
 from pathlib import Path
 import re
 import time
+import sys
 import uuid
+
+# 04:30 정비는 이 파일을 경로로 불러 PYTHONPATH에 lib가 없다(night-2026-11-27); learning_report.py와 같은 준비.
+_library = str((Path(__file__).resolve().parent / '..').resolve())
+if _library not in sys.path:
+    sys.path.insert(0, _library)
 from hermes_team_services import delivery as D
 
 
@@ -215,6 +221,9 @@ def messages(home, report):
 
 
 def skip_report_thread(home, event=None, **_):
+    from hermes_team_services.delivery import is_retract_event
+    if is_retract_event(event):
+        return None
     cfg = config(home)
     source = getattr(event, 'source', None)
     if not cfg['enabled'] or source is None: return None

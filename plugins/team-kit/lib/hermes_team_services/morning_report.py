@@ -55,7 +55,7 @@ def local(name):
 
 
 def enabled(config, home):
-    return team.home_has_role(home, 'customers', 'work', 'personal') and config.get('enabled', True) is True
+    return team.home_has_access(home, 'customers', 'work', 'personal') and config.get('enabled', True) is True
 
 
 def owner(home, session_id):
@@ -97,7 +97,7 @@ def snapshot(home, args, src, *, now=None):
     if type(page) is not int or page < 0 or (view == 'summary' and page):
         raise ValueError('invalid_report_page')
     from hermes_facility.connections import home_service_enabled
-    black = team.home_has_role(home, 'customers') and home_service_enabled(home,'instagram')
+    black = team.home_has_access(home, 'customers') and home_service_enabled(home,'instagram')
     if not black and kind == 'replies':
         raise ValueError('this_profile_has_no_automatic_reply_report')
     path = Path(home) / 'state' / ('instagram-dm-learning-reports.json' if black else 'team-learning-reports.json')

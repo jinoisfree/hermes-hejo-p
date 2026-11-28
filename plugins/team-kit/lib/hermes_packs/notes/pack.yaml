@@ -22,3 +22,6 @@ settings:
 compatibility:
   hosts: [team-delegation, team-kit]
   registration: host
+tools:
+  - apple_notes_direct_lookup
+  - apple_notes_direct_mutation

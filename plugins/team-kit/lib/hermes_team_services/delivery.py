@@ -29,6 +29,12 @@ _ROLES = {
 }
 
 
+def is_retract_event(event):
+    """A gate retract notice belongs to the employee turn."""
+    raw = getattr(event, "raw_message", None)
+    return isinstance(raw, dict) and "_hermes_retract" in raw
+
+
 def root_home(home):
     home = Path(home).resolve()
     return home.parent.parent if home.parent.name == "profiles" else home

@@ -94,11 +94,11 @@ def write(service,request,report):
     preview=request['_snapshot'];check(service,preview);action=request['action']
     try:
         if action=='mail_organize':
-            args={k:request[k] for k in ('rules','delete_filter_ids','restore_inbox_queries','root','token_home') if k in request}
+            args={k:request[k] for k in ('rules','delete_filter_ids','restore_inbox_queries','root','token_home','profile','binding_id','google_binding_id') if k in request}
             result=api.organize(service,args,prepared=preview,report=report)
             if result.get('ok') is not True:return result
         elif action=='filter_create':
-            args={k:request[k] for k in ('criteria','label_id','skip_inbox','mark_read','root','token_home') if k in request}
+            args={k:request[k] for k in ('criteria','label_id','skip_inbox','mark_read','root','token_home','profile','binding_id','google_binding_id') if k in request}
             result=api.filter_create(service,args)
             if report:report({'_event':'gmail_effect','kind':'filter_create','id':result['id']})
             result.update(ok=True,mutation_calls=1)

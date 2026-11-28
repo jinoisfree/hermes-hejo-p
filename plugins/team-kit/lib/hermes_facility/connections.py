@@ -136,6 +136,10 @@ def home_service_enabled(home, service):
 def actions_for(row):
     """The only source of what a connection row offers; the app draws these and never infers its own."""
     state, reason, kind = row['state'], row['reason'], row['connect_kind']
+    if row.get('id') == 'google-personal':
+        disconnect = action('account_disconnect', '연결 해제')
+        return ([action('check', '확인', True), disconnect] if state == 'connected' else
+                [action('account_connect', '연결', True), disconnect])
     switchable=row.get('group')=='account' and row.get('id') in ACCOUNT_IDS
     if state=='off':return [action('account_connect','연결',True)] if switchable else []
     if kind is None:return []
@@ -228,6 +232,29 @@ def connection_rows(root, profile, home, config, *, accounts, google, events, ch
             state, reason, scope=scope, account=accounts[scope], reconnect=scope, verified_by='google_check',
             capabilities=['메일·캘린더·Drive·Sheets·Docs·Slides의 연결 상태를 확인합니다.'],
             rules=['개인·회사 담당 범위를 유지합니다.', '발송·삭제 승인과 배경 쓰기 제한은 그대로입니다.'])
+    from hermes_facility import google_connection as employee_google
+    try:
+        binding = employee_google.lookup(root, profile)
+        converted = binding is not None
+        broken = False
+    except (ValueError, OSError):
+        binding, converted, broken = None, True, True
+    if converted:
+        rows[:] = [row for row in rows if row['id'] not in {'google-personal', 'google'}]
+        email = None
+        state, reason = 'not_connected', 'CONNECTION_INVALID' if broken else 'NOT_CONNECTED'
+        if binding and binding['account'] is not None:
+            try:
+                resolved = employee_google.resolve(root, profile)
+                email = resolved['account']['email']
+                state, reason = 'connected', 'EMPLOYEE_BINDING_VERIFIED'
+            except (ValueError, OSError):
+                reason = 'CONNECTION_INVALID'
+        add('google-personal', 'account', 'google', 'Google 개인', state, reason,
+            scope='personal', account=email, reconnect='personal', verified_by='employee_binding',
+            rules=['개인·회사 담당 범위를 유지합니다.', '발송·삭제 승인과 배경 쓰기 제한은 그대로입니다.'])
+    for row in rows:
+        if row['id'] == 'google-personal': row['disconnect_mode'] = 'forget_account'
     for key, label in [('mail_read', 'Mail 앱'), ('notes_read', '메모'), ('calendar_read', '캘린더')]:
         if key in kit:
             enabled = app_enabled(kit[key])
@@ -304,9 +331,16 @@ def inventory(root, runner=subprocess.run, *, google=None):
     profiles = profile_contexts(root)
     accounts = personal_accounts(root)
     if google is None:
+        from hermes_facility import google_connection as employee_google
+        def legacy(profile):
+            try: return employee_google.lookup(root, profile) is None
+            except (ValueError, OSError): return False
+        legacy_personal = any(legacy(profile) for profile, _, _, _ in profiles)
+        keys = [key for key in accounts if key != 'personal' or legacy_personal]
         with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = {key: pool.submit(google_status, root, key, runner) for key in accounts}
+            futures = {key: pool.submit(google_status, root, key, runner) for key in keys}
             google = {key: f.result() for key, f in futures.items()}
+        google.setdefault('personal', ('not_connected', 'EMPLOYEE_BINDING_REQUIRED'))
     events, checked, records = channel_events(root), now(), checks.load_checks(root)
     common_names = environment_names(root)
     agents = []
@@ -348,7 +382,7 @@ def reconnect(root, action, account, *, runner=subprocess.run, popen=subprocess.
         return dict(state='refused', reason=reason)
     from hermes_facility import team_registry as team
     from hermes_packs.mail import google_reauth as auth
-    folder = team.home_of_role('work' if account == 'company' else 'personal', root) / 'state/google-reauth'
+    folder = team.home_of_access('work' if account == 'company' else 'personal', root) / 'state/google-reauth'
     if folder.parent.parent.name.startswith('(no-'):
         return dict(state='refused', reason='PROFILE_MISSING')
     # Reconnect and the existing Slack tool share account verification as well as
@@ -419,9 +453,11 @@ def build_parser():
     app.add_argument('--resume', choices=['gateway_restart', 'permission_request', 'internet_accounts'])
     app.add_argument('--json', action='store_true', required=True)
     account=sub.add_parser('account')
-    account.add_argument('action',choices=['connect','disconnect','undo'])
+    account.add_argument('action',choices=['connect','disconnect','undo','status','cancel'])
     account.add_argument('--profile',required=True)
     account.add_argument('--connection',required=True)
+    account.add_argument('--disconnect-mode', choices=['forget_account'])
+    account.add_argument('--session')
     account.add_argument('--json',action='store_true',required=True)
     checking = sub.add_parser('check')
     checking.add_argument('--profile', required=True)
@@ -463,7 +499,8 @@ def run_command(root, args):
             scopes=args.scopes, default=args.default, values=values, resume=args.resume, change=args.change)
     if args.command=='account':
         from hermes_facility import account_connect
-        return account_connect.run(root,args.action,args.profile,args.connection)
+        return account_connect.run(root,args.action,args.profile,args.connection,
+                                   disconnect_mode=args.disconnect_mode, session=args.session)
     if args.command == 'status':
         return inventory(root)
     if args.command == 'reconnect':

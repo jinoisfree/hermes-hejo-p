@@ -79,10 +79,17 @@ def recent(rows,now):
 def fetch(root,home):
     import hermes_yaml
     cfg=hermes_yaml.safe_load((root/'config.yaml').read_text())['plugins']['entries']['team-kit']['settings']['personal_scopes']
-    if not cfg['personal'].get('connected'):raise ValueError('PERSONAL_ACCOUNT_NOT_CONNECTED: 개인 계정 연결 전')
     from hermes_packs.mail import gmail_watch as watch
-    _,api=watch.gmail_client(root,token_home=home)
-    account=settings(home)['account']
+    from hermes_facility import google_connection as employee_google, team_registry as team
+    profile = team.profile_of_home(home)
+    if profile and employee_google.lookup(root, profile) is not None:
+        binding = employee_google.resolve(root, profile)['account']
+        _, api = watch.gmail_client(root, profile=profile, binding_id=binding['binding_id'])
+        account = binding['email']
+    else:
+        if not cfg['personal'].get('connected'):raise ValueError('PERSONAL_ACCOUNT_NOT_CONNECTED: 개인 계정 연결 전')
+        _,api=watch.gmail_client(root,token_home=home)
+        account=settings(home)['account']
     if watch.mailbox_address(api)!=account:raise ValueError('PERSONAL_MAIL_ACCOUNT_MISMATCH')
     messages=api.users().messages();page=None;rows=[]
     for _ in range(3):
@@ -129,7 +136,7 @@ def save(path,data):
 
 
 def run(root,home,*,reader=None,sender=None,now=None):
-    if home!=team.home_of_role('personal', root):raise ValueError('PERSONAL_MAIL_HOME_MISMATCH')
+    if home!=team.home_of_access('personal', root):raise ValueError('PERSONAL_MAIL_HOME_MISMATCH')
     cfg=settings(home);account=cfg['account']
     now=now or datetime.now(KST)
     # 09:00 workday, 11:00 rest-day (gated by personal_mail_summary_restday.py) and 18:00.

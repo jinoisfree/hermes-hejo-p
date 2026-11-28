@@ -105,7 +105,7 @@ def snapshot(home, args):
 
 def handle(config, home, args, *, kind, session_id="", **_):
     try:
-        if not enabled(config) or not team.home_has_role(home, 'personal'):
+        if not enabled(config) or not team.home_has_access(home, 'personal'):
             raise ValueError("cron_status_disabled_or_invalid_profile")
         if kind != "chat":
             raise ValueError("cron_status_requires_owner_chat")

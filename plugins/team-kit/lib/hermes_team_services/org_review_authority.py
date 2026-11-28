@@ -26,7 +26,7 @@ PRIVATE_READS = {'diagnosis_slack_read', 'diagnosis_case_read', 'diagnosis_state
 
 
 def folder():
-    return team.home_of_role('doctor', ROOT) / 'state/org-review-runs'
+    return team.home_of_access('doctor', ROOT) / 'state/org-review-runs'
 
 
 @contextmanager
@@ -73,7 +73,7 @@ def valid_run():
             or not 0 <= time.time() - record.get('started_at', 0) <= TTL):
         raise ValueError('Expired or invalid organization review capability')
     import hermes_yaml as yaml
-    cfg = yaml.safe_load((team.home_of_role('doctor', ROOT) / 'config.yaml').read_text())
+    cfg = yaml.safe_load((team.home_of_access('doctor', ROOT) / 'config.yaml').read_text())
     settings = cfg.get('plugins', {}).get('entries', {}).get('team-kit', {}).get('settings', {})
     if not settings.get('diagnosis', {}).get('enabled') or not settings.get('org_review', {}).get('enabled'):
         raise ValueError('Organization review or diagnosis is disabled')

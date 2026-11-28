@@ -114,7 +114,7 @@ def gate(home,td,args,context):
     """Dynamic recurring classification uses the existing scoped read before approval."""
     if not write_policy.owner_chat(home,app_tools.env):
         return write_policy.gate('calendar_direct_mutation',args,owner=False,unattended=write_policy.background(app_tools.env))
-    with binding(home):
+    with (app_scope.unbound() if context.get('_workspace_google') else binding(home)):
         if google_backend(td) or write_policy.classify('calendar_direct_mutation',args)==write_policy.DELETE:
             payload=dict(args);before=None  # the account API retains its existing scoped preflight
         else:

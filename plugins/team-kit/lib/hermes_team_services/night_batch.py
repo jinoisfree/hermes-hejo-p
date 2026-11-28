@@ -43,7 +43,7 @@ DOCTOR_ID = team.first_with('doctor') or 'doctor'
 
 def who_label(profile):
     """고객·업무·개인 비서의 보고서 이름, 그 밖에는 조직원."""
-    return team.label_of(profile) if team.has_role(profile, 'customers', 'work', 'personal') else '조직원'
+    return team.label_of(profile) if team.has_access(profile, 'customers', 'work', 'personal') else '조직원'
 
 
 def module(name, path=None):
@@ -110,7 +110,7 @@ def system_item(text):
 
 
 def retention(root):
-    script = team.home_of_role('doctor', Path(root)) / 'scripts/session_retention_check.py'
+    script = team.home_of_access('doctor', Path(root)) / 'scripts/session_retention_check.py'
     rows = module('retention', script).collect(Path(root), 365, time.time())
     total = sum(row[1] for row in rows)
     return {'total': total, 'rows': [[name, count] for name, count, *_ in rows if count]}
@@ -226,7 +226,7 @@ def main(argv=None, *, root=None, home=None):
     except ImportError:
         import hermes_bootstrap  # noqa: F401  launchd's base Python -> the installed environment
     root = Path(root) if root else Path.home() / '.hermes'
-    home = Path(home) if home else team.home_of_role('doctor', root)
+    home = Path(home) if home else team.home_of_access('doctor', root)
     try:
         night = run(root, home, Path.home() / 'Library/LaunchAgents',
                     _repository() / '백그라운드-작업-목록.md', dry_run=args.dry_run)

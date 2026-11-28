@@ -1,0 +1,10 @@
+core_toolsets:
+  - terminal
+  - skills
+  - memory
+  - session_search
+  - file
+  - vision
+  - web
+  - browser
+  - cronjob

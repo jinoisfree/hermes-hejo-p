@@ -53,13 +53,15 @@ def snapshot(root, path):
     return dict(kind='plugin_host', entries=entries)
 
 
-def overlay(root, path, manifest):
+def overlay(root, path, manifest, *, children=None):
     source = root / 'plugin-store' / path.name
     if not (source / '__init__.py').is_file(): raise ValueError('PLUGIN_SOURCE_MISSING')
     entries = {'plugin.yaml': dict(file=manifest.hex())}
-    for child in source.iterdir():
-        if child.name not in SKIP and child.name != 'plugin.yaml':
-            entries[child.name] = dict(link=os.path.relpath(child, path))
+    names = [child.name for child in source.iterdir()] if children is None else children
+    for name in names:
+        if Path(name).name != name or name in ('.', '..'): raise ValueError('UNSAFE_PATH')
+        if name not in SKIP and name != 'plugin.yaml':
+            entries[name] = dict(link=os.path.relpath(source / name, path))
     return dict(kind='plugin_host', entries=entries)
 
 
@@ -131,7 +133,14 @@ def in_transition(actual, before, after):
     return all(any(entries.get(name) == item for entries in allowed) for name, item in current.items())
 
 
-def check(root):
+def require_no_pending_deployment(root, owned=None):
+    pending = set((root / 'plugin-store').glob('.team-kit-deploy-*'))
+    if pending != ({owned} if owned is not None else set()):
+        raise ValueError('INCOMPLETE_TEAM_DEPLOYMENT')
+
+
+def check(root, *, deployment=None):
+    require_no_pending_deployment(root, deployment)
     store = root / 'plugin-store'
     data = json.loads((store / 'links.json').read_text())
     if data.get('version') != 1:
@@ -144,7 +153,7 @@ def check(root):
                       relative.parts[2:] == ('plugins', item['plugin']))
         if not valid_path or relative.is_absolute() or '..' in relative.parts or item['plugin'] not in PLUGINS:
             raise ValueError('invalid managed path')
-        path = root / relative
+        path = host_path(root, str(relative))
         target = store / item['plugin']
         declared.add(path)
         if item['overlay']:

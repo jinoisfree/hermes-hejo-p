@@ -76,6 +76,9 @@ def expected(request,before,mail):
 def execute(td,request,runner=None,mail_runner=None):
     from hermes_constants import get_hermes_home
     home=get_hermes_home();mail=full.is_mail(td,request)
+    if not mail and 'google_binding_id' in request:
+        from hermes_facility import google_connection as google
+        google.require_job_binding(td._gmail_root(), td.personal_roles.profile(td), request['google_binding_id'])
     preview=request['_snapshot']
     if preview.get('inverse_ready') is not True and preview.get('journal_required') is not True:
         # An unprepared operation retains the native preapproval path, with no false undo promise.
@@ -132,6 +135,10 @@ def restore(home,td,entry,runner=None,mail_runner=None):
     if entry.get('status')!='done' or not entry.get('inverse'):raise ValueError('MAIL_CHANGE_UNVERIFIED')
     if app_registry.tool_granted(home,'gmail_direct') is False:raise ValueError('APP_NOT_CONNECTED')
     args=entry['arguments']
+    if entry['backend'] == 'gmail':
+        from hermes_facility import google_connection as google, team_registry as team
+        profile=td.personal_roles.profile(td)
+        if team.has_access(profile, 'personal'): google.require_job_binding(td._gmail_root(), profile, args.get('google_binding_id'))
     if full.account(td,args)!=args['account']:raise ValueError('MAIL_ACCOUNT_CHANGED')
     if p:=full.problem(td,args):raise ValueError(p)
     if td._personal_owner_error('gmail_direct'):raise ValueError('APP_OWNER_CHAT_REQUIRED')
